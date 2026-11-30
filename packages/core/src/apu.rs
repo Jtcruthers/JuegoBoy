@@ -1,25 +1,25 @@
 /*!
-* This module emulates the gameboy's APU. It contains 4 channels, each of which has it's own
-* Digital-to-Analog Converter (DAC). The output of the 4 DACs go into a mixer, which adds them into
-* two analog outputs based on NR51, one for left and one for right. Each of the two stereo outputs
-* from the Mixer have their volume scaled based twice, once from NR50 and once from the voumne knob
-* on the gameboy. Each of the two outputs then pass through a High-pass filter, and then sent to the
-* speaker. The real APU is driven off of T-Cycles, however my emulator is based on M-cycles. I will
-* need to see how that affects the implementation.
-*
-* The docs say that the APU is a bunch of counters. There is one main counter for the APU as a
-* whole, the DIV-APU. This increases whenever the timer's DIV's bit 4 goes from high to low, to keep
-* a 512 Hz pace. But each of the channels have their own timers.
-*
-* Each channel has a set of components that control different parts of the sound generation. Each
-* channel has a period counter and a length timer. Channels 1 2 and 4 contain an envelope. Only
-* channel 1 has a sweep timer. The length, sweep, and envelope timers all fire when the div-apu hits
-* a certain number of ticks. The components are differentiated as either a counter if it is tied to
-* the system clock, or a timer if it is driven off of DIV-APU events.
-*
-* As the DIV-APU increments at 512 hz, the timers are triggered at either 256, 128, or 64 hz.
-* All of the components are timers except for each channel's Period Counter.
-*/
+ * This module emulates the gameboy's APU. It contains 4 channels, each of which has it's own
+ * Digital-to-Analog Converter (DAC). The output of the 4 DACs go into a mixer, which adds them into
+ * two analog outputs based on NR51, one for left and one for right. Each of the two stereo outputs
+ * from the Mixer have their volume scaled based twice, once from NR50 and once from the voumne knob
+ * on the gameboy. Each of the two outputs then pass through a High-pass filter, and then sent to the
+ * speaker. The real APU is driven off of T-Cycles, however my emulator is based on M-cycles. I will
+ * need to see how that affects the implementation.
+ *
+ * The docs say that the APU is a bunch of counters. There is one main counter for the APU as a
+ * whole, the DIV-APU. This increases whenever the timer's DIV's bit 4 goes from high to low, to keep
+ * a 512 Hz pace. But each of the channels have their own timers.
+ *
+ * Each channel has a set of components that control different parts of the sound generation. Each
+ * channel has a period counter and a length timer. Channels 1 2 and 4 contain an envelope. Only
+ * channel 1 has a sweep timer. The length, sweep, and envelope timers all fire when the div-apu hits
+ * a certain number of ticks. The components are differentiated as either a counter if it is tied to
+ * the system clock, or a timer if it is driven off of DIV-APU events.
+ *
+ * As the DIV-APU increments at 512 hz, the timers are triggered at either 256, 128, or 64 hz.
+ * All of the components are timers except for each channel's Period Counter.
+ */
 
 use std::{
     hash::{BuildHasher, Hasher, RandomState},
@@ -30,7 +30,7 @@ use std::{
 enum ChannelType {
     One { sweep_timer: u8 },
     Two,
-    Three { wave_index: u8 },
+    Three { wave_index: u8, wave_ram: [u8; 16] },
     Four,
 }
 
@@ -122,7 +122,10 @@ impl Channel {
             length_timer: 0,
             envelope_timer: 0,
 
-            channel_type: ChannelType::Three { wave_index: 0 },
+            channel_type: ChannelType::Three {
+                wave_index: 0,
+                wave_ram: [0; 16],
+            },
         }
     }
 
@@ -203,7 +206,9 @@ impl Channel {
                 // TODO - actually do something here
                 *sweep_timer = 4;
             }
-            ChannelType::Three { ref mut wave_index } => {
+            ChannelType::Three {
+                ref mut wave_index, ..
+            } => {
                 *wave_index = 0;
             }
             ChannelType::Four => {
@@ -312,7 +317,6 @@ pub struct APU {
     channel2: Channel,
     channel3: Channel,
     channel4: Channel,
-    wave_ram: [u8; 16],
 
     div_apu: u32,
     timer_div_last: u8,
@@ -337,7 +341,6 @@ impl APU {
             nr52: 0x00,
             nr51: 0x00,
             nr50: 0x00,
-            wave_ram: [0; 16],
 
             div_apu: 0,
             timer_div_last: 0,
@@ -410,7 +413,16 @@ impl APU {
             0xFF15..=0xFF19 => self.channel2.write_byte(address - 0xFF15, value),
             0xFF1A..=0xFF1E => self.channel3.write_byte(address - 0xFF1A, value),
             0xFF1F..=0xFF23 => self.channel4.write_byte(address - 0xFF1F, value),
-            0xFF30..=0xFF3F => self.wave_ram[(address - 0xFF30) as usize] = value,
+            0xFF30..=0xFF3F => match self.channel3.channel_type {
+                ChannelType::Three {
+                    ref mut wave_ram, ..
+                } => {
+                    wave_ram[(address - 0xFF30) as usize] = value;
+                }
+                _ => {
+                    panic!("channel 3 is not type channel 3")
+                }
+            },
             _ => panic!("Invalid APU write address: {:X}", address),
         }
     }
@@ -442,7 +454,10 @@ impl APU {
             0xFF15..=0xFF19 => self.channel2.read_byte(address - 0xFF15),
             0xFF1A..=0xFF1E => self.channel3.read_byte(address - 0xFF1A),
             0xFF1F..=0xFF23 => self.channel4.read_byte(address - 0xFF1F),
-            0xFF30..=0xFF3F => self.wave_ram[(address - 0xFF30) as usize],
+            0xFF30..=0xFF3F => match self.channel3.channel_type {
+                ChannelType::Three { ref wave_ram, .. } => wave_ram[(address - 0xFF30) as usize],
+                _ => panic!("channel 3 is not type channel 3"),
+            },
             _ => panic!("Invalid APU read address: {:X}", address),
         }
     }
@@ -709,7 +724,9 @@ mod tests {
     fn test_trigger_resets_wave_index() {
         let mut c = Channel::new_ch3();
         match c.channel_type {
-            ChannelType::Three { ref mut wave_index } => {
+            ChannelType::Three {
+                ref mut wave_index, ..
+            } => {
                 *wave_index = 4;
             }
             _ => assert!(false),
@@ -718,7 +735,7 @@ mod tests {
         c.trigger();
 
         match c.channel_type {
-            ChannelType::Three { wave_index } => {
+            ChannelType::Three { wave_index, .. } => {
                 assert_eq!(wave_index, 0)
             }
             _ => assert!(false),
