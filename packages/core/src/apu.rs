@@ -291,6 +291,17 @@ impl Channel {
 
         // TODO - reset the channel_type specific data
     }
+
+    /// Get the sample for this channel in it's current state
+    /// It will be a 4-bit sample from 0x0 - 0xF
+    fn sample(&self) -> u8 {
+        if !self.enabled {
+            return 0;
+        }
+
+        // TODO - actually calculate this
+        return 0;
+    }
 }
 
 pub struct APU {
@@ -346,7 +357,7 @@ impl APU {
             // TODO - figure out the actual samples
             let num = RandomState::new().build_hasher().finish() as f32;
             let unit = num / (u32::MAX as f32); // 0.0 to 1.0
-            let sample = (unit * 0.2 - 0.1); // -0.1 to 0.1
+            let sample = unit * 0.2 - 0.1; // -0.1 to 0.1
             self.push_samples(sample, sample);
         }
 
