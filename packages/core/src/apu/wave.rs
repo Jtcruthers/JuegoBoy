@@ -74,7 +74,10 @@ impl WaveChannel {
                     self.enabled = false;
                 }
             }
-            1 => self.nrx1 = value,
+            1 => {
+                self.nrx1 = value;
+                self.length_timer.timer = value as u16;
+            }
             2 => self.nrx2 = value,
             3 => self.nrx3 = value,
             4 => {

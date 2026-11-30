@@ -63,7 +63,10 @@ impl NoiseChannel {
     pub fn write_byte(&mut self, address_offset: u16, value: u8) {
         match address_offset {
             0 => (), // NR40 doesn't exist
-            1 => self.nrx1 = value,
+            1 => {
+                self.nrx1 = value;
+                self.length_timer.timer = (value & 0b11_1111) as u16;
+            }
             2 => {
                 self.nrx2 = value;
                 if value & 0b1111_1000 == 0 {

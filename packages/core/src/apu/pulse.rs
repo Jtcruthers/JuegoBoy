@@ -89,7 +89,10 @@ impl PulseChannel {
                     self.nrx0 = value;
                 }
             }
-            1 => self.nrx1 = value,
+            1 => {
+                self.nrx1 = value;
+                self.length_timer.timer = (value & 0b11_1111) as u16;
+            }
             2 => {
                 self.nrx2 = value;
                 if value & 0b1111_1000 == 0 {
