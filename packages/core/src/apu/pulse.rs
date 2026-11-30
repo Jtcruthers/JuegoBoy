@@ -66,7 +66,7 @@ impl PulseChannel {
 
         self.envelope.volume = (self.nrx2 & 0b1111_0000) >> 4;
 
-        self.length_timer.trigger(self.nrx1);
+        self.length_timer.trigger();
 
         let high = self.nrx4 as u16 & 0b111;
         let low = self.nrx3 as u16;
@@ -156,6 +156,10 @@ impl PulseChannel {
     }
 
     pub fn tick_length(&mut self) {
+        if self.nrx4 & 0b0100_0000 == 0 {
+            return;
+        }
+
         if self.length_timer.tick() {
             self.enabled = false;
         }
@@ -170,5 +174,76 @@ struct Sweep {
 impl Sweep {
     pub fn new() -> Self {
         Sweep { timer: 0 }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_length_disabled_does_not_turn_off_channel() {
+        let mut c = PulseChannel::new_ch2();
+        c.write_byte(2, 0xF0); // DAC on
+        c.write_byte(4, 0b1000_0000); // trigger, length disabled
+
+        for _ in 0..64 {
+            c.tick_length();
+        }
+
+        assert!(c.enabled);
+    }
+
+    #[test]
+    fn test_length_enabled_turns_off_channel_at_64() {
+        let mut c = PulseChannel::new_ch2();
+        c.write_byte(2, 0xF0); // DAC on
+        c.write_byte(1, 60);
+        c.write_byte(4, 0b1100_0000); // trigger, length enabled
+
+        for _ in 0..3 {
+            c.tick_length();
+        }
+        assert!(c.enabled);
+
+        c.tick_length();
+        assert!(!c.enabled);
+    }
+
+    #[test]
+    fn test_retrigger_does_not_reset_running_length_timer() {
+        let mut c = PulseChannel::new_ch2();
+        c.write_byte(2, 0xF0); // DAC on
+        c.write_byte(1, 60);
+        c.write_byte(4, 0b1100_0000);
+
+        c.tick_length();
+        c.tick_length();
+        c.write_byte(4, 0b1100_0000); // retrigger without rewriting NRx1
+
+        assert_eq!(c.length_timer.timer, 62);
+    }
+
+    #[test]
+    fn test_trigger_after_expiry_resets_to_full_length() {
+        let mut c = PulseChannel::new_ch2();
+        c.write_byte(2, 0xF0); // DAC on
+        c.write_byte(1, 63);
+        c.write_byte(4, 0b1100_0000);
+
+        c.tick_length();
+        assert!(!c.enabled);
+
+        // Retrigger without rewriting NRx1, should get the full 64 ticks, not 1
+        c.write_byte(4, 0b1100_0000);
+        assert_eq!(c.length_timer.timer, 0);
+
+        for _ in 0..63 {
+            c.tick_length();
+        }
+        assert!(c.enabled);
+
+        c.tick_length();
+        assert!(!c.enabled);
     }
 }

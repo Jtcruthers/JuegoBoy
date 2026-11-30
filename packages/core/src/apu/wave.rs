@@ -54,7 +54,7 @@ impl WaveChannel {
             self.enabled = true;
         }
 
-        self.length_timer.trigger(self.nrx1);
+        self.length_timer.trigger();
 
         let high = self.nrx4 as u16 & 0b111;
         let low = self.nrx3 as u16;
@@ -69,7 +69,7 @@ impl WaveChannel {
             0 => {
                 self.nrx0 = value;
 
-                if value & 0b1111_1000 == 0 {
+                if value & 0b1000_0000 == 0 {
                     // disable dac and channel
                     self.enabled = false;
                 }
@@ -120,6 +120,10 @@ impl WaveChannel {
     }
 
     pub fn tick_length(&mut self) {
+        if self.nrx4 & 0b0100_0000 == 0 {
+            return;
+        }
+
         if self.length_timer.tick() {
             self.enabled = false;
         }
@@ -149,5 +153,42 @@ mod tests {
         c.trigger();
 
         assert_eq!(c.wave_index, 0);
+    }
+
+    #[test]
+    fn test_dac_is_nr30_bit_7_not_nr33() {
+        let mut c = WaveChannel::new();
+        c.write_byte(0, 0x00); // DAC off
+        c.write_byte(3, 0xFF); // period low has bit 7 set
+        c.write_byte(4, 0b1000_0000); // trigger
+
+        assert!(!c.enabled);
+    }
+
+    #[test]
+    fn test_nr30_bit_7_clear_disables_channel() {
+        let mut c = WaveChannel::new();
+        c.write_byte(0, 0x80); // DAC on
+        c.write_byte(4, 0b1000_0000); // trigger
+        assert!(c.enabled);
+
+        c.write_byte(0, 0x7F); // DAC off, other bits set
+        assert!(!c.enabled);
+    }
+
+    #[test]
+    fn test_length_enabled_turns_off_channel_at_256() {
+        let mut c = WaveChannel::new();
+        c.write_byte(0, 0x80); // DAC on
+        c.write_byte(1, 0);
+        c.write_byte(4, 0b1100_0000); // trigger, length enabled
+
+        for _ in 0..255 {
+            c.tick_length();
+        }
+        assert!(c.enabled);
+
+        c.tick_length();
+        assert!(!c.enabled);
     }
 }

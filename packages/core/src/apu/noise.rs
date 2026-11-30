@@ -52,7 +52,7 @@ impl NoiseChannel {
 
         self.envelope.volume = (self.nrx2 & 0b1111_0000) >> 4;
 
-        self.length_timer.trigger(self.nrx1);
+        self.length_timer.trigger();
 
         self.envelope.timer = self.nrx2 & 0b111;
 
@@ -116,6 +116,10 @@ impl NoiseChannel {
     }
 
     pub fn tick_length(&mut self) {
+        if self.nrx4 & 0b0100_0000 == 0 {
+            return;
+        }
+
         if self.length_timer.tick() {
             self.enabled = false;
         }
@@ -130,5 +134,23 @@ impl NoiseChannel {
 
         // TODO - actually calculate this
         return 0;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_length_disabled_does_not_turn_off_channel() {
+        let mut c = NoiseChannel::new();
+        c.write_byte(2, 0xF0); // DAC on
+        c.write_byte(4, 0b1000_0000); // trigger, length disabled
+
+        for _ in 0..64 {
+            c.tick_length();
+        }
+
+        assert!(c.enabled);
     }
 }

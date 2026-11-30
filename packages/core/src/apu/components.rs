@@ -35,16 +35,11 @@ impl LengthTimer {
     }
 
     /// Triggers the length timer. Loads the value at nrx1
-    pub fn trigger(&mut self, nrx1: u8) {
-        // Channel 3 is the only channel that ses the whole byte
-        // and has length of 256
-        let mask = if self.length == 256 {
-            0xFF
-        } else {
-            0b0011_1111
-        };
-
-        self.timer = (nrx1 & mask) as u16
+    pub fn trigger(&mut self) {
+        // If length is full, it resets to 0
+        if self.timer == self.length {
+            self.timer = 0;
+        }
     }
 }
 
