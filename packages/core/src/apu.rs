@@ -145,6 +145,17 @@ impl Channel {
         }
     }
 
+    /// Reports if the dac is active
+    /// According to pandocs: channels 1, 2, and 4’s DACs are enabled if and only if
+    /// the respective [AUD*ENV] & $F8 != 0.
+    /// CH3’s DAC is directly controlled by bit 7 of AUD3ENA instead
+    fn is_dac_active(&self) -> bool {
+        match self.channel_type {
+            ChannelType::Three { .. } => self.nrx0 & 0b1000_0000 > 0,
+            _ => self.nrx2 & 0xF8 > 0,
+        }
+    }
+
     /// Enables the channel, resets volume to initial value, and does certain things per channel:
     /// * ch1, ch2, ch3 - set period divider to AUDxLOW and AUDxHIGH
     /// * ch1, ch2, ch4 - resets envelope timer
@@ -152,7 +163,9 @@ impl Channel {
     /// * ch3 - waveram is reset but not refilled
     /// * ch4 - lsfr bits are reset
     fn trigger(&mut self) {
-        self.enabled = true;
+        if self.is_dac_active() {
+            self.enabled = true;
+        }
 
         self.volume = (self.nrx2 & 0b1111_0000) >> 4;
 

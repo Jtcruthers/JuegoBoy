@@ -14,14 +14,6 @@ pub trait Memory {
     fn tick(&mut self);
 }
 
-/*
-const MASK_VBLANK: u8 = 0b00001;
-const MASK_LCD: u8 = 0b00010;
-const MASK_TIMER: u8 = 0b00100;
-const MASK_SERIAL: u8 = 0b01000;
-const MASK_JOYPAD: u8 = 0b10000;
-*/
-
 const BOOT_ROM: &[u8; 256] = include_bytes!("../../../bootix_dmg.bin");
 pub const INTERRUPT_MASK: u8 = 0b0001_1111;
 
