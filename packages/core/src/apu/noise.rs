@@ -125,6 +125,10 @@ impl NoiseChannel {
         }
     }
 
+    pub fn tick_envelope(&mut self) {
+        self.envelope.tick(self.nrx2);
+    }
+
     /// Get the sample for this channel in it's current state
     /// Returns an 8 bit value between 0x0 - 0xF
     pub fn sample(&self) -> u8 {

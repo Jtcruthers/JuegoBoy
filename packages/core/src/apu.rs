@@ -114,7 +114,9 @@ impl APU {
         }
 
         if self.div_apu % 8 == 0 {
-            // envelope sweep
+            self.channel1.tick_envelope();
+            self.channel2.tick_envelope();
+            self.channel4.tick_envelope();
         }
 
         if self.div_apu % 2 == 0 {

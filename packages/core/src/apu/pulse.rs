@@ -164,6 +164,10 @@ impl PulseChannel {
             self.enabled = false;
         }
     }
+
+    pub fn tick_envelope(&mut self) {
+        self.envelope.tick(self.nrx2);
+    }
 }
 
 /// The Period Sweep component. Only channel 1 contains one

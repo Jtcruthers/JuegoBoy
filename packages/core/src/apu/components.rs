@@ -57,6 +57,27 @@ impl Envelope {
             volume: 0,
         }
     }
+
+    /// Ticks the length timer
+    pub fn tick(&mut self, nrx2: u8) {
+        if nrx2 & 0b111 == 0 {
+            return; // This disables the Envelope
+        }
+
+        let direction = nrx2 & 0b0000_1000;
+        let pace = nrx2 & 0b111;
+
+        let new_volume = if direction > 0 {
+            self.volume + pace
+        } else {
+            self.volume.wrapping_sub(pace)
+        };
+
+        // If new_volume is outside of the 0 - 15 range, nothing happens
+        if new_volume <= 15 {
+            self.volume = new_volume;
+        }
+    }
 }
 
 // The Period Counter, as it runs of the system clock every M cycle.
