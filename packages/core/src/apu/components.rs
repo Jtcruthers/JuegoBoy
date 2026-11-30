@@ -21,6 +21,31 @@ impl LengthTimer {
             length: length,
         }
     }
+
+    /// Ticks the length timer. Returns true if it overflowed
+    /// The channel holds the bit to tell if this timer is enabled,
+    /// so this method does not check it.
+    pub fn tick(&mut self) -> bool {
+        if self.timer == self.length {
+            return false;
+        }
+
+        self.timer += 1;
+        self.timer == self.length
+    }
+
+    /// Triggers the length timer. Loads the value at nrx1
+    pub fn trigger(&mut self, nrx1: u8) {
+        // Channel 3 is the only channel that ses the whole byte
+        // and has length of 256
+        let mask = if self.length == 256 {
+            0xFF
+        } else {
+            0b0011_1111
+        };
+
+        self.timer = (nrx1 & mask) as u16
+    }
 }
 
 /// A timer that runs off of DIV APU events every 64 Hz.

@@ -118,7 +118,10 @@ impl APU {
         }
 
         if self.div_apu % 2 == 0 {
-            // sound length
+            self.channel1.tick_length();
+            self.channel2.tick_length();
+            self.channel3.tick_length();
+            self.channel4.tick_length();
         }
 
         if self.div_apu % 4 == 0 {

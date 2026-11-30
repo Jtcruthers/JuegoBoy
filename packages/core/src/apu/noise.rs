@@ -16,7 +16,7 @@ pub struct NoiseChannel {
     pub nrx4: u8,
 
     period_counter: PeriodCounter,
-    length: LengthTimer,
+    length_timer: LengthTimer,
     envelope: Envelope,
 }
 
@@ -31,7 +31,7 @@ impl NoiseChannel {
             nrx4: 0,
 
             period_counter: PeriodCounter::new(),
-            length: LengthTimer::new(64),
+            length_timer: LengthTimer::new(64),
             envelope: Envelope::new(),
         }
     }
@@ -52,9 +52,7 @@ impl NoiseChannel {
 
         self.envelope.volume = (self.nrx2 & 0b1111_0000) >> 4;
 
-        if self.length.timer == 0 {
-            self.length.timer = (self.nrx1 & 0b0011_1111) as u16;
-        }
+        self.length_timer.trigger(self.nrx1);
 
         self.envelope.timer = self.nrx2 & 0b111;
 
@@ -108,10 +106,16 @@ impl NoiseChannel {
         self.nrx4 = 0;
 
         self.period_counter.counter = 0;
-        self.length.timer = 0;
+        self.length_timer.timer = 0;
         self.envelope.timer = 0;
 
         // TODO - reset the lfsr
+    }
+
+    pub fn tick_length(&mut self) {
+        if self.length_timer.tick() {
+            self.enabled = false;
+        }
     }
 
     /// Get the sample for this channel in it's current state

@@ -18,7 +18,7 @@ pub struct WaveChannel {
     pub nrx4: u8,
 
     period_counter: PeriodCounter,
-    length: LengthTimer,
+    length_timer: LengthTimer,
     wave_index: u8,
     pub wave_ram: [u8; 16],
 }
@@ -35,7 +35,7 @@ impl WaveChannel {
             nrx4: 0,
 
             period_counter: PeriodCounter::new(),
-            length: LengthTimer::new(256),
+            length_timer: LengthTimer::new(256),
             wave_index: 0,
             wave_ram: [0; 16],
         }
@@ -54,10 +54,7 @@ impl WaveChannel {
             self.enabled = true;
         }
 
-        if self.length.timer == 0 {
-            // Only channel 3 uses the entire register for length
-            self.length.timer = self.nrx1 as u16;
-        }
+        self.length_timer.trigger(self.nrx1);
 
         let high = self.nrx4 as u16 & 0b111;
         let low = self.nrx3 as u16;
@@ -69,15 +66,16 @@ impl WaveChannel {
     /// Write the byte to the register at the offset, so writing nr32 is write_byte(2, value)
     pub fn write_byte(&mut self, address_offset: u16, value: u8) {
         match address_offset {
-            0 => self.nrx0 = value,
-            1 => self.nrx1 = value,
-            2 => {
-                self.nrx2 = value;
+            0 => {
+                self.nrx0 = value;
+
                 if value & 0b1111_1000 == 0 {
                     // disable dac and channel
                     self.enabled = false;
                 }
             }
+            1 => self.nrx1 = value,
+            2 => self.nrx2 = value,
             3 => self.nrx3 = value,
             4 => {
                 self.nrx4 = value;
@@ -114,9 +112,14 @@ impl WaveChannel {
         self.nrx4 = 0;
 
         self.period_counter.counter = 0;
-        self.length.timer = 0;
+        self.length_timer.timer = 0;
+        self.wave_index = 0;
+    }
 
-        // TODO - reset the wave index
+    pub fn tick_length(&mut self) {
+        if self.length_timer.tick() {
+            self.enabled = false;
+        }
     }
 
     /// Get the sample for this channel in it's current state
