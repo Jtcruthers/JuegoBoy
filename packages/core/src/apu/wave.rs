@@ -1,0 +1,147 @@
+/*!
+ * Wave channel used for channel 3.
+ * Plays back the 32 4-bit samples stored in wave ram.
+ * Since this is the only channel that needs wave ram, and this needs full access, I've moved wave
+ * ram into it. I believe this is probably an unfaithful emulation, but it makes it easier for now
+ */
+
+use crate::apu::components::{LengthTimer, PeriodCounter};
+
+pub struct WaveChannel {
+    /// Only enabled by triggering the channel, not writing to NR52
+    pub enabled: bool,
+
+    pub nrx0: u8,
+    pub nrx1: u8,
+    pub nrx2: u8,
+    pub nrx3: u8,
+    pub nrx4: u8,
+
+    period_counter: PeriodCounter,
+    length: LengthTimer,
+    wave_index: u8,
+    pub wave_ram: [u8; 16],
+}
+
+impl WaveChannel {
+    pub fn new() -> Self {
+        WaveChannel {
+            enabled: true,
+
+            nrx0: 0,
+            nrx1: 0,
+            nrx2: 0,
+            nrx3: 0,
+            nrx4: 0,
+
+            period_counter: PeriodCounter::new(),
+            length: LengthTimer::new(256),
+            wave_index: 0,
+            wave_ram: [0; 16],
+        }
+    }
+
+    /// Reports if the dac is active
+    /// According to pandocs: CH3’s DAC is directly controlled by bit 7 of nr30 instead of nrx2
+    fn is_dac_active(&self) -> bool {
+        self.nrx0 & 0b1000_0000 > 0
+    }
+
+    /// Enables the channel, sets the period divider to nr33 and nr34, and resets the wave
+    /// index. Wave RAM is not refilled.
+    fn trigger(&mut self) {
+        if self.is_dac_active() {
+            self.enabled = true;
+        }
+
+        if self.length.timer == 0 {
+            // Only channel 3 uses the entire register for length
+            self.length.timer = self.nrx1 as u16;
+        }
+
+        let high = self.nrx4 as u16 & 0b111;
+        let low = self.nrx3 as u16;
+        self.period_counter.counter = (high << 8) | low;
+
+        self.wave_index = 0;
+    }
+
+    /// Write the byte to the register at the offset, so writing nr32 is write_byte(2, value)
+    pub fn write_byte(&mut self, address_offset: u16, value: u8) {
+        match address_offset {
+            0 => self.nrx0 = value,
+            1 => self.nrx1 = value,
+            2 => {
+                self.nrx2 = value;
+                if value & 0b1111_1000 == 0 {
+                    // disable dac and channel
+                    self.enabled = false;
+                }
+            }
+            3 => self.nrx3 = value,
+            4 => {
+                self.nrx4 = value;
+                // if Triggered
+                if value & 0b1000_0000 != 0 {
+                    self.trigger();
+                }
+                // If length enable bit set
+                if value & 0b0100_0000 != 0 {
+                    // enable length
+                }
+            }
+            _ => panic!("Invalid channel write address: {:X}", address_offset),
+        }
+    }
+
+    /// Reads the register at the offset, so reading nr32 is read_byte(2)
+    pub fn read_byte(&self, address_offset: u16) -> u8 {
+        match address_offset {
+            0 => self.nrx0 | 0b0111_1111,
+            1 => self.nrx1 | 0b0011_1111,
+            2 => self.nrx2 | 0b1001_1111,
+            3 => 0xFF,
+            4 => self.nrx4 | 0b1011_1111,
+            _ => panic!("Invalid channel read address: {:X}", address_offset),
+        }
+    }
+
+    /// Resets registers and timers. Wave RAM is kept.
+    pub fn reset(&mut self) {
+        self.nrx1 = 0;
+        self.nrx2 = 0;
+        self.nrx3 = 0;
+        self.nrx4 = 0;
+
+        self.period_counter.counter = 0;
+        self.length.timer = 0;
+
+        // TODO - reset the wave index
+    }
+
+    /// Get the sample for this channel in it's current state
+    /// Returns an 8 bit value between 0x0 - 0xF
+    pub fn sample(&self) -> u8 {
+        if !self.enabled {
+            return 0;
+        }
+
+        // TODO - actually calculate this
+        return 0;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_trigger_resets_wave_index() {
+        let mut c = WaveChannel::new();
+        c.wave_index = 4;
+
+        c.trigger();
+
+        assert_eq!(c.wave_index, 0);
+    }
+}

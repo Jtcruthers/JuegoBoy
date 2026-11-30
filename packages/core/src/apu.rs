@@ -21,302 +21,28 @@
  * All of the components are timers except for each channel's Period Counter.
  */
 
+mod components;
+mod noise;
+mod pulse;
+mod wave;
+
 use std::{
     hash::{BuildHasher, Hasher, RandomState},
     ops::Div,
 };
 
-/// Enum for the various channels in the APU, since they all have differences
-enum ChannelType {
-    One { sweep_timer: u8 },
-    Two,
-    Three { wave_index: u8, wave_ram: [u8; 16] },
-    Four,
-}
-
-/// enum for the various types of waveform generators.
-/// Could possibly combine with ChannelType
-enum WaveformGenerator {
-    /// Pulse waveform, also called Duty in pandocs
-    Pulse,
-    Wave,
-    /// LFSR waveform, Also called Noise in pandocs
-    LFSR,
-}
-
-/// Channel is a representation of one of the actual channels in a gameboy APU.
-/// It contains 4-5 registers, a period counter, a length timer, and one or more of it's own timers
-/// based on the type of channel. Since the waveform is the biggest difference, it's an Enum that I
-/// can match on
-struct Channel {
-    /// Only enabled by triggering the channel, not writing to NR52
-    /// Channel will turn off if length timer expires while enabled, or if ch1 period sweep
-    /// overflows, or the DAC is turned off
-    enabled: bool,
-    volume: u8,
-
-    nrx0: u8,
-    nrx1: u8,
-    nrx2: u8,
-    nrx3: u8,
-    nrx4: u8,
-
-    period_counter: u16,
-    length_timer: u8,
-    envelope_timer: u8,
-
-    channel_type: ChannelType,
-}
-
-impl Channel {
-    fn new_ch1() -> Self {
-        Channel {
-            enabled: true,
-            volume: 0,
-
-            nrx0: 0,
-            nrx1: 0,
-            nrx2: 0,
-            nrx3: 0,
-            nrx4: 0,
-
-            period_counter: 0,
-            length_timer: 0,
-            envelope_timer: 0,
-
-            channel_type: ChannelType::One { sweep_timer: 0 },
-        }
-    }
-
-    fn new_ch2() -> Self {
-        Channel {
-            enabled: true,
-            volume: 0,
-
-            nrx0: 0,
-            nrx1: 0,
-            nrx2: 0,
-            nrx3: 0,
-            nrx4: 0,
-
-            period_counter: 0,
-            length_timer: 0,
-            envelope_timer: 0,
-
-            channel_type: ChannelType::Two,
-        }
-    }
-
-    fn new_ch3() -> Self {
-        Channel {
-            enabled: true,
-            volume: 0,
-
-            nrx0: 0,
-            nrx1: 0,
-            nrx2: 0,
-            nrx3: 0,
-            nrx4: 0,
-
-            period_counter: 0,
-            length_timer: 0,
-            envelope_timer: 0,
-
-            channel_type: ChannelType::Three {
-                wave_index: 0,
-                wave_ram: [0; 16],
-            },
-        }
-    }
-
-    fn new_ch4() -> Self {
-        Channel {
-            enabled: true,
-            volume: 0,
-
-            nrx0: 0,
-            nrx1: 0,
-            nrx2: 0,
-            nrx3: 0,
-            nrx4: 0,
-
-            period_counter: 0,
-            length_timer: 0,
-            envelope_timer: 0,
-
-            channel_type: ChannelType::Four,
-        }
-    }
-
-    /// Reports if the dac is active
-    /// According to pandocs: channels 1, 2, and 4’s DACs are enabled if and only if
-    /// the respective [AUD*ENV] & $F8 != 0.
-    /// CH3’s DAC is directly controlled by bit 7 of AUD3ENA instead
-    fn is_dac_active(&self) -> bool {
-        match self.channel_type {
-            ChannelType::Three { .. } => self.nrx0 & 0b1000_0000 > 0,
-            _ => self.nrx2 & 0xF8 > 0,
-        }
-    }
-
-    /// Enables the channel, resets volume to initial value, and does certain things per channel:
-    /// * ch1, ch2, ch3 - set period divider to AUDxLOW and AUDxHIGH
-    /// * ch1, ch2, ch4 - resets envelope timer
-    /// * ch1 - Sweetp does stuff for ch1
-    /// * ch3 - waveram is reset but not refilled
-    /// * ch4 - lsfr bits are reset
-    fn trigger(&mut self) {
-        if self.is_dac_active() {
-            self.enabled = true;
-        }
-
-        self.volume = (self.nrx2 & 0b1111_0000) >> 4;
-
-        if self.length_timer == 0 {
-            let length_mask = match self.channel_type {
-                ChannelType::Three { .. } => 0xFF, // Only channel3 uses the entire register for length
-                _ => 0b0011_1111,
-            };
-            self.length_timer = self.nrx1 & length_mask;
-        }
-
-        // Set period
-        match self.channel_type {
-            ChannelType::Four => (),
-            _ => {
-                let high = self.nrx4 as u16 & 0b111;
-                let low = self.nrx3 as u16;
-                let period = (high << 8) | low;
-                self.period_counter = period;
-            }
-        }
-
-        // Reset envelope
-        match self.channel_type {
-            ChannelType::Three { .. } => (),
-            _ => {
-                self.envelope_timer = self.nrx2 & 0b111;
-            }
-        }
-
-        match self.channel_type {
-            ChannelType::One {
-                ref mut sweep_timer,
-            } => {
-                // TODO - actually do something here
-                *sweep_timer = 4;
-            }
-            ChannelType::Three {
-                ref mut wave_index, ..
-            } => {
-                *wave_index = 0;
-            }
-            ChannelType::Four => {
-                // lsfr
-            }
-            _ => (),
-        }
-    }
-
-    // fn get_generator(&self) -> WaveformGenerator {
-    //     match self.channel_type {
-    //         ChannelType::One { .. } | ChannelType::Two => WaveformGenerator::Pulse,
-    //         ChannelType::Three => WaveformGenerator::Wave,
-    //         ChannelType::Four => WaveformGenerator::LFSR,
-    //     }
-    // }
-
-    /// Write the byte to the register at the address. The APU is responsible for giving the Channel
-    /// the offset, so if you want to write to nrx2 for any channel, it would call write_byte(2, value)
-    /// on the specific channel itself
-    fn write_byte(&mut self, address_offset: u16, value: u8) {
-        match address_offset {
-            0 => match self.channel_type {
-                ChannelType::One { .. } | ChannelType::Three { .. } => self.nrx0 = value,
-                _ => (),
-            },
-            1 => self.nrx1 = value,
-            2 => {
-                self.nrx2 = value;
-                if value & 0b1111_1000 == 0 {
-                    // disable dac and channel
-                    self.enabled = false;
-                }
-            }
-            3 => self.nrx3 = value,
-            4 => {
-                self.nrx4 = value;
-                // if Triggered
-                if value & 0b1000_0000 != 0 {
-                    self.trigger();
-                }
-                // If length enable bit set
-                if value & 0b0100_0000 != 0 {
-                    // enable length for ch1, ch2, ch3
-                }
-            }
-            _ => panic!("Invalid channel write address: {:X}", address_offset),
-        }
-    }
-
-    /// Reads the byte to the register at the address. The APU is responsible for giving the Channel
-    /// the offset, so if you want to read nrx2 for any channel, it would call read_byte(2)
-    /// on the specific channel itself
-    fn read_byte(&self, address_offset: u16) -> u8 {
-        // This is kinda complex with the masks. There is a better way
-        match address_offset {
-            0 => match self.channel_type {
-                ChannelType::One { .. } => self.nrx0 | 0b1000_0000,
-                ChannelType::Three { .. } => self.nrx0 | 0b0111_1111,
-                _ => 0xFF, // Doesn't exist, so read 0xFF
-            },
-            1 => self.nrx1 | 0b0011_1111,
-            2 => match self.channel_type {
-                ChannelType::Three { .. } => self.nrx2 | 0b1001_1111,
-                _ => self.nrx2,
-            },
-            3 => match self.channel_type {
-                ChannelType::Four => self.nrx3,
-                _ => 0xFF,
-            },
-            4 => self.nrx4 | 0b1011_1111,
-            _ => panic!("Invalid channel write address: {:X}", address_offset),
-        }
-    }
-
-    fn reset(&mut self) {
-        self.nrx1 = 0;
-        self.nrx2 = 0;
-        self.nrx3 = 0;
-        self.nrx4 = 0;
-
-        self.period_counter = 0;
-        self.length_timer = 0;
-        self.envelope_timer = 0;
-
-        // TODO - reset the channel_type specific data
-    }
-
-    /// Get the sample for this channel in it's current state
-    /// It will be a 4-bit sample from 0x0 - 0xF
-    fn sample(&self) -> u8 {
-        if !self.enabled {
-            return 0;
-        }
-
-        // TODO - actually calculate this
-        return 0;
-    }
-}
+use noise::NoiseChannel;
+use pulse::PulseChannel;
+use wave::WaveChannel;
 
 pub struct APU {
     nr52: u8,
     nr51: u8,
     nr50: u8,
-    channel1: Channel,
-    channel2: Channel,
-    channel3: Channel,
-    channel4: Channel,
+    channel1: PulseChannel,
+    channel2: PulseChannel,
+    channel3: WaveChannel,
+    channel4: NoiseChannel,
 
     div_apu: u32,
     timer_div_last: u8,
@@ -334,10 +60,10 @@ const M_CYCLES_PER_SECOND: f32 = 1_048_576.0;
 impl APU {
     pub fn new(sample_rate: u32) -> Self {
         APU {
-            channel1: Channel::new_ch1(),
-            channel2: Channel::new_ch2(),
-            channel3: Channel::new_ch3(),
-            channel4: Channel::new_ch4(),
+            channel1: PulseChannel::new_ch1(),
+            channel2: PulseChannel::new_ch2(),
+            channel3: WaveChannel::new(),
+            channel4: NoiseChannel::new(),
             nr52: 0x00,
             nr51: 0x00,
             nr50: 0x00,
@@ -413,16 +139,7 @@ impl APU {
             0xFF15..=0xFF19 => self.channel2.write_byte(address - 0xFF15, value),
             0xFF1A..=0xFF1E => self.channel3.write_byte(address - 0xFF1A, value),
             0xFF1F..=0xFF23 => self.channel4.write_byte(address - 0xFF1F, value),
-            0xFF30..=0xFF3F => match self.channel3.channel_type {
-                ChannelType::Three {
-                    ref mut wave_ram, ..
-                } => {
-                    wave_ram[(address - 0xFF30) as usize] = value;
-                }
-                _ => {
-                    panic!("channel 3 is not type channel 3")
-                }
-            },
+            0xFF30..=0xFF3F => self.channel3.wave_ram[(address - 0xFF30) as usize] = value,
             _ => panic!("Invalid APU write address: {:X}", address),
         }
     }
@@ -454,10 +171,7 @@ impl APU {
             0xFF15..=0xFF19 => self.channel2.read_byte(address - 0xFF15),
             0xFF1A..=0xFF1E => self.channel3.read_byte(address - 0xFF1A),
             0xFF1F..=0xFF23 => self.channel4.read_byte(address - 0xFF1F),
-            0xFF30..=0xFF3F => match self.channel3.channel_type {
-                ChannelType::Three { ref wave_ram, .. } => wave_ram[(address - 0xFF30) as usize],
-                _ => panic!("channel 3 is not type channel 3"),
-            },
+            0xFF30..=0xFF3F => self.channel3.wave_ram[(address - 0xFF30) as usize],
             _ => panic!("Invalid APU read address: {:X}", address),
         }
     }
@@ -718,27 +432,5 @@ mod tests {
 
         apu.write_byte(0xFF24, 0xFF);
         assert_eq!(apu.read_byte(0xFF24), 0xFF);
-    }
-
-    #[test]
-    fn test_trigger_resets_wave_index() {
-        let mut c = Channel::new_ch3();
-        match c.channel_type {
-            ChannelType::Three {
-                ref mut wave_index, ..
-            } => {
-                *wave_index = 4;
-            }
-            _ => assert!(false),
-        }
-
-        c.trigger();
-
-        match c.channel_type {
-            ChannelType::Three { wave_index, .. } => {
-                assert_eq!(wave_index, 0)
-            }
-            _ => assert!(false),
-        }
     }
 }
