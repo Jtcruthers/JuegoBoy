@@ -223,6 +223,19 @@ impl APU {
             right_sample += ch1_sample;
         }
 
+        let left_volume = (self.nr50 & 0b0111_0000) >> 4;
+        let right_volume = self.nr50 & 0b111;
+
+        // Volume is 0-7, but 0 doesn't turn it off.
+        // So instead of dividing by 7, add 1 and divide by 8.
+        // So the scale is between 1/8 and 1
+        let left_volume_scale = (left_volume as f32 + 1.0) / 8.0;
+        let right_volume_scale = (right_volume as f32 + 1.0) / 8.0;
+
+        // Since we added 4 channels together, scale them by 0.25 to keep within the 0-1
+        left_sample = left_sample * left_volume_scale * 0.25;
+        right_sample = right_sample * right_volume_scale * 0.25;
+
         self.samples.push(left_sample);
         self.samples.push(right_sample);
     }
