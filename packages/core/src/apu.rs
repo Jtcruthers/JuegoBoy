@@ -454,19 +454,19 @@ mod tests {
 
         apu.write_byte(0xFF26, 0);
 
-        assert_eq!(apu.read_byte(0xFF26), 0b0111_1111);
-
-        apu.channel1.enabled = false;
-        assert_eq!(apu.read_byte(0xFF26), 0b0111_1110);
-
-        apu.channel2.enabled = false;
-        assert_eq!(apu.read_byte(0xFF26), 0b0111_1100);
-
-        apu.channel3.enabled = false;
-        assert_eq!(apu.read_byte(0xFF26), 0b0111_1000);
-
-        apu.channel4.enabled = false;
         assert_eq!(apu.read_byte(0xFF26), 0b0111_0000);
+
+        apu.channel1.enabled = true;
+        assert_eq!(apu.read_byte(0xFF26), 0b0111_0001);
+
+        apu.channel2.enabled = true;
+        assert_eq!(apu.read_byte(0xFF26), 0b0111_0011);
+
+        apu.channel3.enabled = true;
+        assert_eq!(apu.read_byte(0xFF26), 0b0111_0111);
+
+        apu.channel4.enabled = true;
+        assert_eq!(apu.read_byte(0xFF26), 0b0111_1111);
     }
 
     #[test]

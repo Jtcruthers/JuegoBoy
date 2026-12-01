@@ -3,7 +3,7 @@
  * a period sweep (and therefore an NR10 register), so channel 2 is a Pulse with no sweep.
  */
 
-use crate::apu::components::{Envelope, LengthTimer, PeriodCounter};
+use crate::apu::components::{dac, Envelope, LengthTimer, PeriodCounter};
 
 pub struct PulseChannel {
     /// Only enabled by triggering the channel, not writing to NR52
@@ -168,7 +168,7 @@ impl PulseChannel {
 
         // Turn the 0 - 15 value into a value between -1 and 0
         // The only way to get a 0 is to have the dac or channel off
-        (sample as f32) / 7.5 - 1.0
+        dac(sample)
 
         // TODO - figure out volume
     }
