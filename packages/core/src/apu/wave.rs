@@ -19,6 +19,9 @@ pub struct WaveChannel {
 
     period_counter: PeriodCounter,
     length_timer: LengthTimer,
+
+    /// Holds the index of the 4-bit sample we are using within wave ram
+    /// Value will be between 0 - 31, as there are 16 bytes
     wave_index: u8,
     pub wave_ram: [u8; 16],
 }
@@ -134,14 +137,14 @@ impl WaveChannel {
     pub fn tick_period(&mut self) {
         let did_pulse = self.period_counter.tick(self.nrx3, self.nrx4);
         if did_pulse {
-            // Since the period counter overflowed, so do something
+            self.wave_index = (self.wave_index + 1) % 32;
         }
     }
 
     /// Get the sample for this channel in it's current state
     /// This emulates sampling the channel and having it pass through the DAC
     /// Returns a value between -1 and 1
-    pub fn sample(&mut self) -> f32 {
+    pub fn sample(&self) -> f32 {
         if !self.enabled {
             return 0.0;
         }
@@ -150,8 +153,15 @@ impl WaveChannel {
             return 0.0;
         }
 
-        let sample = self.wave_ram[self.wave_index as usize];
-        self.wave_index = (self.wave_index + 1) % 16;
+        // Since wave index is 0-31, diving by two gives us the byte
+        // if it's even, its low nibble. If its high, its high nibble
+        // This nibble gives us the 0-15 value the DAC expects
+        let wave_sample = self.wave_ram[self.wave_index as usize / 2];
+        let sample = if self.wave_index % 2 == 0 {
+            wave_sample & 0b1111
+        } else {
+            (wave_sample & 0b1111_0000) >> 4
+        };
 
         dac(sample)
     }

@@ -113,5 +113,11 @@ impl PeriodCounter {
 }
 
 pub fn dac(digital_sample: u8) -> f32 {
+    debug_assert!(
+        digital_sample <= 15,
+        "Digital sample {} not between 0 - 15",
+        digital_sample
+    );
+
     (digital_sample as f32) / 7.5 - 1.0
 }
