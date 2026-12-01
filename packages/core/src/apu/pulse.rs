@@ -148,10 +148,15 @@ impl PulseChannel {
     }
 
     /// Get the sample for this channel in it's current state
-    /// Returns an 8 bit value between 0x0 - 0xF
-    pub fn sample(&self) -> u8 {
+    /// This emulates sampling the channel and having it pass through the DAC
+    /// Returns a value between -1 and 1
+    pub fn sample(&self) -> f32 {
         if !self.enabled {
-            return 0;
+            return 0.0;
+        }
+
+        if !self.is_dac_active() {
+            return 0.0;
         }
 
         // Get the current duty, find where we are on it, and return that
@@ -159,8 +164,11 @@ impl PulseChannel {
         let duty_value = duty.get_value();
         let sample = (duty_value >> self.duty_step) & 1;
 
-        // TODO - figure out DAC, mixer, and volume
-        sample
+        // Turn the 0 - 15 value into a value between -1 and 0
+        // The only way to get a 0 is to have the dac or channel off
+        (sample as f32) / 7.5 - 1.0
+
+        // TODO - figure out volume
     }
 
     pub fn tick_length(&mut self) {
