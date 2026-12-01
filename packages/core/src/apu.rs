@@ -94,7 +94,8 @@ impl APU {
         self.channel3.tick_period();
         self.channel3.tick_period();
 
-        // channel 4 also doesnt seem to have the standard period counter, so skip for now
+        // Let the channel handle its specialized period tick
+        self.channel4.tick_period();
 
         // increment div_apu when bit 4 of timer_div goes from 1 to 0
         // I think since the timer is kind of the driver, the div_apu increment should be handled
