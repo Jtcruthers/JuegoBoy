@@ -36,7 +36,7 @@ impl PulseChannel {
 
     pub fn new_ch2() -> Self {
         PulseChannel {
-            enabled: true,
+            enabled: false,
 
             nrx0: 0,
             nrx1: 0,
@@ -134,6 +134,8 @@ impl PulseChannel {
     }
 
     pub fn reset(&mut self) {
+        self.enabled = false;
+
         self.nrx1 = 0;
         self.nrx2 = 0;
         self.nrx3 = 0;

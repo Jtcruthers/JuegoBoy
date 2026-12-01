@@ -23,7 +23,7 @@ pub struct NoiseChannel {
 impl NoiseChannel {
     pub fn new() -> Self {
         NoiseChannel {
-            enabled: true,
+            enabled: false,
 
             nrx1: 0,
             nrx2: 0,
@@ -103,6 +103,8 @@ impl NoiseChannel {
     }
 
     pub fn reset(&mut self) {
+        self.enabled = false;
+
         self.nrx1 = 0;
         self.nrx2 = 0;
         self.nrx3 = 0;
@@ -137,14 +139,19 @@ impl NoiseChannel {
     }
 
     /// Get the sample for this channel in it's current state
-    /// Returns an 8 bit value between 0x0 - 0xF
-    pub fn sample(&self) -> u8 {
+    /// This emulates sampling the channel and having it pass through the DAC
+    /// Returns a value between -1 and 1
+    pub fn sample(&self) -> f32 {
         if !self.enabled {
-            return 0;
+            return 0.0;
+        }
+
+        if !self.is_dac_active() {
+            return 0.0;
         }
 
         // TODO - actually calculate this
-        return 0;
+        return 0.0;
     }
 }
 

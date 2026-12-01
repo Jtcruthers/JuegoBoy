@@ -195,29 +195,33 @@ impl APU {
     /// Push two samples onto the queue, one for the left channel and one for the right channel
     fn sample(&mut self) {
         let ch1_sample = self.channel1.sample() as f32;
+        let ch2_sample = self.channel2.sample() as f32;
+        let ch3_sample = self.channel3.sample() as f32;
+        let ch4_sample = self.channel4.sample() as f32;
 
+        // Mixer
         let mut left_sample = 0.0;
         let mut right_sample = 0.0;
         if self.nr51 & 0b1000_0000 > 0 {
-            // add channel 4 sample to left
+            left_sample += ch4_sample;
         }
         if self.nr51 & 0b0100_0000 > 0 {
-            // add channel 3 sample to left
+            left_sample += ch3_sample;
         }
         if self.nr51 & 0b0010_0000 > 0 {
-            // add channel 2 sample to left
+            left_sample += ch2_sample;
         }
         if self.nr51 & 0b0001_0000 > 0 {
             left_sample += ch1_sample;
         }
-        if self.nr51 & 0b1000_1000 > 0 {
-            // add channel 4 sample to left
+        if self.nr51 & 0b0000_1000 > 0 {
+            right_sample += ch4_sample;
         }
         if self.nr51 & 0b0000_0100 > 0 {
-            // add channel 4 sample to left
+            right_sample += ch3_sample;
         }
         if self.nr51 & 0b0000_0010 > 0 {
-            // add channel 4 sample to left
+            right_sample += ch2_sample;
         }
         if self.nr51 & 0b0000_0001 > 0 {
             right_sample += ch1_sample;
