@@ -83,10 +83,7 @@ impl APU {
         self.sample_timer += 1;
         if self.sample_timer as f32 >= self.cycles_per_sample {
             self.sample_timer = 0;
-            // TODO - figure out the actual samples
-            let num = RandomState::new().build_hasher().finish() as f32;
-            let unit = num / (u32::MAX as f32); // 0.0 to 1.0
-            let sample = unit * 0.2 - 0.1; // -0.1 to 0.1
+            let sample = self.channel1.sample() as f32;
             self.push_samples(sample, sample);
         }
 
