@@ -83,8 +83,7 @@ impl APU {
         self.sample_timer += 1;
         if self.sample_timer as f32 >= self.cycles_per_sample {
             self.sample_timer = 0;
-            let sample = self.channel1.sample() as f32;
-            self.push_samples(sample, sample);
+            self.sample();
         }
 
         // Have to tick periods before anything else, as they always run each M cycle
@@ -194,7 +193,36 @@ impl APU {
     }
 
     /// Push two samples onto the queue, one for the left channel and one for the right channel
-    fn push_samples(&mut self, left_sample: f32, right_sample: f32) {
+    fn sample(&mut self) {
+        let ch1_sample = self.channel1.sample() as f32;
+
+        let mut left_sample = 0.0;
+        let mut right_sample = 0.0;
+        if self.nr51 & 0b1000_0000 > 0 {
+            // add channel 4 sample to left
+        }
+        if self.nr51 & 0b0100_0000 > 0 {
+            // add channel 3 sample to left
+        }
+        if self.nr51 & 0b0010_0000 > 0 {
+            // add channel 2 sample to left
+        }
+        if self.nr51 & 0b0001_0000 > 0 {
+            left_sample += ch1_sample;
+        }
+        if self.nr51 & 0b1000_1000 > 0 {
+            // add channel 4 sample to left
+        }
+        if self.nr51 & 0b0000_0100 > 0 {
+            // add channel 4 sample to left
+        }
+        if self.nr51 & 0b0000_0010 > 0 {
+            // add channel 4 sample to left
+        }
+        if self.nr51 & 0b0000_0001 > 0 {
+            right_sample += ch1_sample;
+        }
+
         self.samples.push(left_sample);
         self.samples.push(right_sample);
     }
