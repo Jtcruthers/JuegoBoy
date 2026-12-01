@@ -5,7 +5,7 @@
  * ram into it. I believe this is probably an unfaithful emulation, but it makes it easier for now
  */
 
-use crate::apu::components::{LengthTimer, PeriodCounter};
+use crate::apu::components::{dac, LengthTimer, PeriodCounter};
 
 pub struct WaveChannel {
     /// Only enabled by triggering the channel, not writing to NR52
@@ -141,7 +141,7 @@ impl WaveChannel {
     /// Get the sample for this channel in it's current state
     /// This emulates sampling the channel and having it pass through the DAC
     /// Returns a value between -1 and 1
-    pub fn sample(&self) -> f32 {
+    pub fn sample(&mut self) -> f32 {
         if !self.enabled {
             return 0.0;
         }
@@ -150,8 +150,10 @@ impl WaveChannel {
             return 0.0;
         }
 
-        // TODO - actually calculate this
-        return 0.0;
+        let sample = self.wave_ram[self.wave_index as usize];
+        self.wave_index = (self.wave_index + 1) % 16;
+
+        dac(sample)
     }
 }
 

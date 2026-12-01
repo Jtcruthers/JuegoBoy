@@ -111,3 +111,7 @@ impl PeriodCounter {
         false
     }
 }
+
+pub fn dac(digital_sample: u8) -> f32 {
+    (digital_sample as f32) / 7.5 - 1.0
+}
