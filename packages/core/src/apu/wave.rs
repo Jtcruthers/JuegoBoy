@@ -157,13 +157,23 @@ impl WaveChannel {
         // if it's even, its low nibble. If its high, its high nibble
         // This nibble gives us the 0-15 value the DAC expects
         let wave_sample = self.wave_ram[self.wave_index as usize / 2];
+
         let sample = if self.wave_index % 2 == 0 {
-            wave_sample & 0b1111
-        } else {
             (wave_sample & 0b1111_0000) >> 4
+        } else {
+            wave_sample & 0b1111
         };
 
-        dac(sample)
+        let volume = (self.nrx2 & 0b110_0000) >> 5;
+        let volume_shift = match volume {
+            0b00 => 4,
+            0b01 => 0,
+            0b10 => 1,
+            0b11 => 2,
+            _ => panic!("volume {} not between 0b0 - 0b11", volume),
+        };
+
+        dac(sample >> volume_shift)
     }
 }
 
