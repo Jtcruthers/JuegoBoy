@@ -90,6 +90,16 @@ impl APU {
             self.push_samples(sample, sample);
         }
 
+        // Have to tick periods before anything else, as they always run each M cycle
+        self.channel1.tick_period();
+        self.channel2.tick_period();
+
+        // channel 3 actually ticks twice as fast as the pulse channesl
+        self.channel3.tick_period();
+        self.channel3.tick_period();
+
+        // channel 4 also doesnt seem to have the standard period counter, so skip for now
+
         // increment div_apu when bit 4 of timer_div goes from 1 to 0
         // I think since the timer is kind of the driver, the div_apu increment should be handled
         // first before the rest of the tick.
@@ -98,18 +108,13 @@ impl APU {
         if timer_div_last & 0b0001_0000 > 0 && timer_div & 0b0001_0000 == 0 {
             self.div_apu += 1;
         } else {
-            // work here is done, we only actually do the stuff when div_apu ticks
+            // work here is done, we only actually do the rest of this when div_apu ticks
             return;
         }
 
-        // Has to be after the tick, as being disabled doesn't affect div-apu
+        // If nr52 is off, we don't do anything else. The div apu tick still has to happen
+        // so it has to be after the div apu increment
         if self.nr52 & 0b1000_0000 == 0 {
-            // APU is disabled, reset channels, but keep wave ram. Timer is uneffected
-            self.channel1.reset();
-            self.channel2.reset();
-            self.channel3.reset();
-            self.channel4.reset();
-
             return;
         }
 
@@ -137,7 +142,17 @@ impl APU {
             return;
         }
         match address {
-            0xFF26 => self.nr52 = value & 0b1000_0000, // Only bit 7 can be set
+            0xFF26 => {
+                self.nr52 = value & 0b1000_0000; // Only bit 7 can be set
+
+                // Reset these on write so subsequent ticks can do stuff still
+                if self.nr52 & 0b1000_0000 == 0 {
+                    self.channel1.reset();
+                    self.channel2.reset();
+                    self.channel3.reset();
+                    self.channel4.reset();
+                }
+            }
             0xFF25 => self.nr51 = value,
             0xFF24 => self.nr50 = value,
             0xFF10..=0xFF14 => self.channel1.write_byte(address - 0xFF10, value),

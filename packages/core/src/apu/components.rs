@@ -81,6 +81,14 @@ impl Envelope {
 }
 
 // The Period Counter, as it runs of the system clock every M cycle.
+// It's job is to count from whatever is set in the registers up to overflow.
+// When it overflows, it sends out a "pulse". This pulse is a way to turn the M cycles
+// into a programmable length that sets the period. Since the period is related to the frequency of
+// the waves, you can controll the sound coming out with this. If you want it to be a high
+// frequency, you'd set this to high so the period overflows quickly.
+// For a low frequency, you'd set the period counter to be a low number so it takes a long time
+// to overflow. Since the period doesn't change unless you write to the regsiters, the same
+// frequency will be held, so the same note can be played.
 pub struct PeriodCounter {
     pub counter: u16,
 }
@@ -88,5 +96,18 @@ pub struct PeriodCounter {
 impl PeriodCounter {
     pub fn new() -> Self {
         PeriodCounter { counter: 0 }
+    }
+
+    // Ticks the period counter. Returns true when the value overflows
+    pub fn tick(&mut self, nrx3: u8, nrx4: u8) -> bool {
+        // If overflows, set it to contents of nrx3 as low bits and nrs4 as high bits
+        if self.counter == 0x7FF {
+            self.counter = (((nrx4 & 0b111) as u16) << 8) + nrx3 as u16;
+            return true;
+        }
+
+        self.counter += 1;
+
+        false
     }
 }

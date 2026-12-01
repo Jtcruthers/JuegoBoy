@@ -129,6 +129,13 @@ impl WaveChannel {
         }
     }
 
+    pub fn tick_period(&mut self) {
+        let did_pulse = self.period_counter.tick(self.nrx3, self.nrx4);
+        if did_pulse {
+            // Since the period counter overflowed, so do something
+        }
+    }
+
     /// Get the sample for this channel in it's current state
     /// Returns an 8 bit value between 0x0 - 0xF
     pub fn sample(&self) -> u8 {

@@ -17,6 +17,7 @@ pub struct PulseChannel {
     pub nrx3: u8,
     pub nrx4: u8,
 
+    duty_step: u8,
     period_counter: PeriodCounter,
     length_timer: LengthTimer,
     envelope: Envelope,
@@ -43,6 +44,7 @@ impl PulseChannel {
             nrx3: 0,
             nrx4: 0,
 
+            duty_step: 0,
             period_counter: PeriodCounter::new(),
             length_timer: LengthTimer::new(64),
             envelope: Envelope::new(),
@@ -137,6 +139,7 @@ impl PulseChannel {
         self.nrx3 = 0;
         self.nrx4 = 0;
 
+        self.duty_step = 0;
         self.period_counter.counter = 0;
         self.length_timer.timer = 0;
         self.envelope.timer = 0;
@@ -151,8 +154,13 @@ impl PulseChannel {
             return 0;
         }
 
-        // TODO - actually calculate this
-        return 0;
+        // Get the current duty, find where we are on it, and return that
+        let duty = Duty::get_duty(self.nrx1);
+        let duty_value = duty.get_value();
+        let sample = (duty_value >> self.duty_step) & 1;
+
+        // TODO - figure out DAC, mixer, and volume
+        sample
     }
 
     pub fn tick_length(&mut self) {
@@ -167,6 +175,44 @@ impl PulseChannel {
 
     pub fn tick_envelope(&mut self) {
         self.envelope.tick(self.nrx2);
+    }
+
+    pub fn tick_period(&mut self) {
+        let did_pulse = self.period_counter.tick(self.nrx3, self.nrx4);
+        if did_pulse {
+            // Since the period counter overflowed, the duty should move
+            // If it overflows it's 0-7 range, set it to 0
+            self.duty_step = (self.duty_step + 1) % 8;
+        }
+    }
+}
+
+enum Duty {
+    Zero,
+    One,
+    Two,
+    Three,
+}
+
+impl Duty {
+    pub fn get_duty(nrx1: u8) -> Self {
+        let duty = nrx1 >> 6;
+        match duty {
+            0b00 => Self::Zero,
+            0b01 => Self::One,
+            0b10 => Self::Two,
+            0b11 => Self::Three,
+            _ => panic!("Invalid value for wave duty"),
+        }
+    }
+
+    pub fn get_value(self) -> u8 {
+        match self {
+            Self::Zero => 0b0000_0001,
+            Self::One => 0b1000_0001,
+            Self::Two => 0b1000_0111,
+            Self::Three => 0b0111_1110,
+        }
     }
 }
 
