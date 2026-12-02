@@ -1,7 +1,10 @@
 [package]
 name = "gameboy_web"
+description = "Glue for gameboy emulator that compiles to wasm"
 version = "0.1.0"
 edition = "2024"
+repository.workspace = true
+license.workspace = true
 
 [lib]
 crate-type = ["cdylib", "rlib"]

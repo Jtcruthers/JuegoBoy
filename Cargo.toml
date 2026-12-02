@@ -7,6 +7,10 @@ members = [
 ]
 resolver = "2"
 
+[workspace.package]
+repository = "https://github.com/Jtcruthers/Juegoboy"
+license = "MIT"
+
 [workspace.dependencies]
 derive = "1.0.0"
 env_logger = "0.10.0"

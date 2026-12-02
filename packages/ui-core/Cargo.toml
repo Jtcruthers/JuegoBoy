@@ -1,7 +1,10 @@
 [package]
 name = "ui_core"
+description = "The shared frontend core. Contains things that all frontends would use, such as stepping, audio,getting the screen, and more."
 version = "0.1.0"
 edition = "2024"
+repository.workspace = true
+license.workspace = true
 
 [dependencies]
 cpal = { version = "0.18.2", features = ["wasm-bindgen"] }
