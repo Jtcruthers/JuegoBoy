@@ -201,11 +201,10 @@ impl NoiseChannel {
             return 0.0;
         }
 
-        // This uses the last bit for the sample
-        let sample = self.lsfr & 0b1;
+        // Bit 0 of the LFSR turns the envelope volume on or off, giving a 0 - 15 value for the DAC
+        let lfsr_bit = (self.lsfr & 0b1) as u8;
 
-        // TODO - figure out volume
-        dac(sample as u8)
+        dac(lfsr_bit * self.envelope.volume)
     }
 }
 
@@ -388,5 +387,19 @@ mod tests {
         c.shift_lsfr();
 
         assert_eq!(c.lsfr, 0b0111_1111_1111_1111, "lfsr was {:016b}", c.lsfr);
+    }
+
+    #[test]
+    fn test_sample_uses_lfsr_bit_0_and_envelope_volume() {
+        let mut c = NoiseChannel::new();
+        c.write_byte(2, 0b1010_0000);
+        c.write_byte(4, 0b1000_0000);
+
+        // bit 0 is 0, so digital 0
+        assert_eq!(c.sample(), -1.0);
+
+        // bit 0 is 1, so digital 10
+        c.lsfr = 0b0000_0000_0000_0001;
+        assert_eq!(c.sample(), dac(10));
     }
 }

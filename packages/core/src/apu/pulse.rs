@@ -164,13 +164,10 @@ impl PulseChannel {
         // Get the current duty, find where we are on it, and return that
         let duty = Duty::get_duty(self.nrx1);
         let duty_value = duty.get_value();
-        let sample = (duty_value >> self.duty_step) & 1;
+        let duty_bit = (duty_value >> self.duty_step) & 1;
 
-        // Turn the 0 - 15 value into a value between -1 and 0
-        // The only way to get a 0 is to have the dac or channel off
-        dac(sample)
-
-        // TODO - figure out volume
+        // The duty bit turns the envelope volume on or off, giving a 0 - 15 value for the DAC
+        dac(duty_bit * self.envelope.volume)
     }
 
     pub fn tick_length(&mut self) {
@@ -305,5 +302,32 @@ mod tests {
 
         c.tick_length();
         assert!(!c.enabled);
+    }
+
+    #[test]
+    fn test_sample_uses_envelope_volume() {
+        let mut c = PulseChannel::new_ch2();
+        // 50% duty, step 0 is high
+        c.write_byte(1, 0b1000_0000);
+        // volume 15, envelope off
+        c.write_byte(2, 0b1111_0000);
+        c.write_byte(4, 0b1000_0000);
+        assert_eq!(c.sample(), 1.0);
+
+        c.write_byte(2, 0b0011_0000);
+        // retrigger to load the new volume
+        c.write_byte(4, 0b1000_0000);
+        assert_eq!(c.sample(), dac(3));
+    }
+
+    #[test]
+    fn test_sample_low_duty_bit_is_digital_zero() {
+        let mut c = PulseChannel::new_ch2();
+        c.write_byte(1, 0b0000_0000);
+        c.write_byte(2, 0b1111_0000);
+        c.write_byte(4, 0b1000_0000); // trigger
+        c.duty_step = 3;
+
+        assert_eq!(c.sample(), -1.0);
     }
 }

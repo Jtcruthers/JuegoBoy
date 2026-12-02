@@ -58,24 +58,31 @@ impl Envelope {
         }
     }
 
-    /// Ticks the length timer
+    /// Ticks the envelope. Called at 64 Hz.
+    /// Every `pace` ticks the volume moves by 1,.
+    /// It goes up if nrx2 bit 3 is set, otherwise down.
+    /// It stops at 0 or 15 rather than wrapping.
     pub fn tick(&mut self, nrx2: u8) {
-        if nrx2 & 0b111 == 0 {
-            return; // This disables the Envelope
+        let pace = nrx2 & 0b111;
+        if pace == 0 {
+            // This disables the Envelope
+            return;
         }
 
-        let direction = nrx2 & 0b0000_1000;
-        let pace = nrx2 & 0b111;
+        if self.timer > 0 {
+            self.timer -= 1;
+        }
+        if self.timer > 0 {
+            return;
+        }
 
-        let new_volume = if direction > 0 {
-            self.volume + pace
-        } else {
-            self.volume.wrapping_sub(pace)
-        };
+        self.timer = pace;
 
-        // If new_volume is outside of the 0 - 15 range, nothing happens
-        if new_volume <= 15 {
-            self.volume = new_volume;
+        let increasing = nrx2 & 0b0000_1000 != 0;
+        if increasing && self.volume < 15 {
+            self.volume += 1;
+        } else if !increasing && self.volume > 0 {
+            self.volume -= 1;
         }
     }
 }
@@ -120,4 +127,73 @@ pub fn dac(digital_sample: u8) -> f32 {
     );
 
     (digital_sample as f32) / 7.5 - 1.0
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_envelope_decreases_by_one_every_pace_ticks() {
+        let mut e = Envelope::new();
+        e.volume = 15;
+        e.timer = 3;
+        let nrx2 = 0b1111_0011;
+
+        e.tick(nrx2);
+        e.tick(nrx2);
+        assert_eq!(e.volume, 15);
+
+        e.tick(nrx2);
+        assert_eq!(e.volume, 14);
+
+        e.tick(nrx2);
+        e.tick(nrx2);
+        e.tick(nrx2);
+        assert_eq!(e.volume, 13);
+    }
+
+    #[test]
+    fn test_envelope_increases_when_direction_bit_set() {
+        let mut e = Envelope::new();
+        e.volume = 0;
+        e.timer = 1;
+        let nrx2 = 0b0000_1001;
+
+        e.tick(nrx2);
+        assert_eq!(e.volume, 1);
+
+        e.tick(nrx2);
+        assert_eq!(e.volume, 2);
+    }
+
+    #[test]
+    fn test_envelope_stops_at_0_and_15() {
+        let mut e = Envelope::new();
+        e.volume = 1;
+        e.timer = 1;
+        for _ in 0..10 {
+            e.tick(0b0001_0001);
+        }
+        assert_eq!(e.volume, 0);
+
+        e.volume = 14;
+        for _ in 0..10 {
+            e.tick(0b1110_1001);
+        }
+        assert_eq!(e.volume, 15);
+    }
+
+    #[test]
+    fn test_envelope_pace_0_does_nothing() {
+        let mut e = Envelope::new();
+        e.volume = 7;
+        e.timer = 0;
+
+        for _ in 0..100 {
+            e.tick(0b0111_0000);
+        }
+
+        assert_eq!(e.volume, 7);
+    }
 }
