@@ -14,7 +14,7 @@ pub trait Memory {
     fn tick(&mut self);
 }
 
-const BOOT_ROM: &[u8; 256] = include_bytes!("../../../bootix_dmg.bin");
+const BOOT_ROM: &[u8; 256] = include_bytes!("../assets/bootix_dmg.bin");
 pub const INTERRUPT_MASK: u8 = 0b0001_1111;
 
 pub struct MMU {
