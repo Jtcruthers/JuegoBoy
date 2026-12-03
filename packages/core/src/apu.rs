@@ -129,7 +129,7 @@ impl APU {
         }
 
         if self.div_apu % 4 == 0 {
-            // channel 1 sweep
+            self.channel1.tick_sweep();
         }
     }
 

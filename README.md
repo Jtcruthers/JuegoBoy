@@ -1,8 +1,10 @@
 # JuegoBoy
 
-Toy Gameboy emulator written in Rust.
+Gameboy emulator written in Rust.
+
 I wanted to try writing my own emulator as the chip-8 project was fun and wanted to see how these
-low-level emulators worked on a bigger scale.o
+low-level emulators worked on a bigger scale. The gameboy seemed like the natural next step, and I
+personally like it as a system more than a Gameboy.
 
 I'm working on getting it M-cycle accurate on timing, but it does use scanline-based rendering instead.
 

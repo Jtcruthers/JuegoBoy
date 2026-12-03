@@ -77,8 +77,9 @@ impl PulseChannel {
         self.envelope.timer = self.nrx2 & 0b111;
 
         if let Some(sweep) = &mut self.sweep {
-            // TODO - actually do something here
-            sweep.timer = 4;
+            if sweep.trigger(self.nrx0, self.period_counter.counter) {
+                self.enabled = false;
+            }
         }
     }
 
@@ -146,7 +147,12 @@ impl PulseChannel {
         self.length_timer.timer = 0;
         self.envelope.timer = 0;
 
-        // TODO - reset the sweep
+        if let Some(sweep) = &mut self.sweep {
+            self.nrx0 = 0;
+            sweep.timer = 0;
+            sweep.shadow = 0;
+            sweep.enabled = false;
+        }
     }
 
     /// Get the sample for this channel in it's current state
@@ -182,6 +188,26 @@ impl PulseChannel {
 
     pub fn tick_envelope(&mut self) {
         self.envelope.tick(self.nrx2);
+    }
+
+    /// Ticks the sweep for channel 1. Every `pace` ticks, the period is moved up or down by
+    /// period >> step and written back to nrx3/nrx4. If the period goes past 0x7FF, the
+    /// channel turns off.
+    pub fn tick_sweep(&mut self) {
+        let Some(sweep) = &mut self.sweep else {
+            debug_assert!(false, "Sweep is empty but being called");
+            return;
+        };
+
+        let result = sweep.tick(self.nrx0);
+
+        if let Some(new_period) = result.new_period {
+            self.nrx3 = (new_period & 0xFF) as u8;
+            self.nrx4 = (self.nrx4 & !0b111) | ((new_period >> 8) as u8 & 0b111);
+        }
+        if result.overflow {
+            self.enabled = false;
+        }
     }
 
     pub fn tick_period(&mut self) {
@@ -225,13 +251,97 @@ impl Duty {
 
 /// The Period Sweep component. Only channel 1 contains one
 struct Sweep {
+    /// Set on trigger if pace or step is non-zero
+    pub enabled: bool,
     pub timer: u8,
+    /// Copy of the period taken on trigger.
+    /// The sweep calculates from this, so writes to nr13/nr14 mid sweep don't affect it
+    /// until the next trigger
+    pub shadow: u16,
 }
 
 impl Sweep {
     pub fn new() -> Self {
-        Sweep { timer: 0 }
+        Sweep {
+            timer: 0,
+            shadow: 0,
+            enabled: false,
+        }
     }
+
+    /// Resets the sweep for a channel trigger, copying the period into the shadow.
+    /// Returns true if the period would immediately overflow, so the channel should turn off.
+    pub fn trigger(&mut self, nrx0: u8, period: u16) -> bool {
+        let pace = (nrx0 & 0b0111_0000) >> 4;
+        let subtract = nrx0 & 0b1000 != 0;
+        let step = nrx0 & 0b111;
+
+        self.shadow = period;
+        self.timer = if pace == 0 { 8 } else { pace };
+        self.enabled = pace != 0 || step != 0;
+
+        // With a non-zero step, the overflow check runs immediately, so a sweep that
+        // starts too high turns the channel off right away
+        step != 0 && !subtract && self.shadow + (self.shadow >> step) > 0x7FF
+    }
+
+    /// Ticks the sweep timer. Every `pace` ticks, the shadow period is moved up or down by
+    /// shadow >> step. Returns the new period to write to nrx3/nrx4, and whether the channel
+    /// overflowed past 0x7FF and should turn off. Both can happen on the same tick.
+    pub fn tick(&mut self, nrx0: u8) -> SweepTick {
+        let pace = (nrx0 & 0b0111_0000) >> 4;
+        let subtract = nrx0 & 0b1000 != 0;
+        let step = nrx0 & 0b111;
+
+        let mut result = SweepTick {
+            new_period: None,
+            overflow: false,
+        };
+
+        if self.timer > 0 {
+            self.timer -= 1;
+        }
+        if self.timer != 0 {
+            return result;
+        }
+
+        // Pace 0 reloads the timer with 8, but doesn't update the period
+        self.timer = if pace == 0 { 8 } else { pace };
+        if !self.enabled || pace == 0 {
+            return result;
+        }
+
+        let delta = self.shadow >> step;
+        let new_period = if subtract {
+            self.shadow - delta
+        } else {
+            self.shadow + delta
+        };
+
+        if new_period > 0x7FF {
+            result.overflow = true;
+            return result;
+        }
+
+        if step != 0 {
+            self.shadow = new_period;
+            result.new_period = Some(new_period);
+
+            // Hardware checks overflow a second time with the new period, without writing it
+            // back. Only addition can overflow, subtraction can't go below 0.
+            result.overflow = !subtract && new_period + (new_period >> step) > 0x7FF;
+        }
+
+        result
+    }
+}
+
+/// The result of a sweep tick
+struct SweepTick {
+    /// The new period to write back to nrx3/nrx4
+    new_period: Option<u16>,
+    /// The period went past 0x7FF, so the channel should turn off
+    overflow: bool,
 }
 
 #[cfg(test)]
@@ -329,5 +439,92 @@ mod tests {
         c.duty_step = 3;
 
         assert_eq!(c.sample(), -1.0);
+    }
+
+    /// Sets up ch1 with the DAC on, writes nr10 and the period, and triggers it
+    fn triggered_ch1(nr10: u8, period: u16) -> PulseChannel {
+        let mut c = PulseChannel::new_ch1();
+        c.write_byte(0, nr10);
+        c.write_byte(2, 0xF0);
+        c.write_byte(3, (period & 0xFF) as u8);
+        c.write_byte(4, 0b1000_0000 | (period >> 8) as u8);
+        c
+    }
+
+    fn period(c: &PulseChannel) -> u16 {
+        ((c.nrx4 as u16 & 0b111) << 8) | c.nrx3 as u16
+    }
+
+    #[test]
+    fn test_sweep_adds_shifted_period() {
+        // pace 1, add, step 2
+        let mut c = triggered_ch1(0b0001_0010, 0x400);
+        c.tick_sweep();
+        assert_eq!(period(&c), 0x500);
+        assert!(c.enabled);
+
+        c.tick_sweep();
+        assert_eq!(period(&c), 0x640);
+        assert!(c.enabled);
+    }
+
+    #[test]
+    fn test_sweep_subtracts_shifted_period() {
+        // pace 1, subtract, step 1
+        let mut c = triggered_ch1(0b0001_1001, 0x400);
+        c.tick_sweep();
+        assert_eq!(period(&c), 0x200);
+        assert!(c.enabled);
+    }
+
+    #[test]
+    fn test_sweep_waits_pace_ticks() {
+        // pace 3, add, step 1
+        let mut c = triggered_ch1(0b0011_0001, 0x100);
+        c.tick_sweep();
+        c.tick_sweep();
+        assert_eq!(period(&c), 0x100);
+
+        c.tick_sweep();
+        assert_eq!(period(&c), 0x180);
+    }
+
+    #[test]
+    fn test_sweep_pace_0_does_not_change_period() {
+        // pace 0, add, step 1
+        let mut c = triggered_ch1(0b0000_0001, 0x100);
+        for _ in 0..20 {
+            c.tick_sweep();
+        }
+        assert_eq!(period(&c), 0x100);
+        assert!(c.enabled);
+    }
+
+    #[test]
+    fn test_sweep_overflow_on_trigger_disables_channel() {
+        // pace 1, add, step 1: 0x7F0 + 0x3F8 is past 0x7FF
+        let c = triggered_ch1(0b0001_0001, 0x7F0);
+        assert!(!c.enabled);
+    }
+
+    #[test]
+    fn test_sweep_second_overflow_check_disables_channel() {
+        // pace 1, add, step 1: 0x400 -> 0x600 is written, then 0x600 + 0x300 overflows
+        let mut c = triggered_ch1(0b0001_0001, 0x400);
+        assert!(c.enabled);
+        c.tick_sweep();
+        assert_eq!(period(&c), 0x600);
+        assert!(!c.enabled);
+    }
+
+    #[test]
+    fn test_sweep_ignores_period_writes_until_retrigger() {
+        // pace 1, add, step 2
+        let mut c = triggered_ch1(0b0001_0010, 0x400);
+        // Game writes a new low period byte mid sweep, the shadow is still 0x400
+        c.write_byte(3, 0x00);
+        c.write_byte(4, 0b0000_0001);
+        c.tick_sweep();
+        assert_eq!(period(&c), 0x500);
     }
 }
