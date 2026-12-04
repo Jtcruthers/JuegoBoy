@@ -365,7 +365,9 @@ impl PPU {
     }
 
     /// Given the x counter and sprite_buffer's index, draw the sprite to the screen
-    fn draw_sprite_pixel(&mut self, counter: usize, sprite_index: u8) {
+    /// Returns false if and only if the pixel was transparent and nothing was drawn
+    /// Otherwise, returns true, even if it wasn't drawn due to priority mode
+    fn draw_sprite_pixel(&mut self, counter: usize, sprite_index: u8) -> bool {
         let y_position = self.oam[sprite_index as usize];
         let x_position = self.oam[sprite_index as usize + 1];
         let tile_index = self.oam[sprite_index as usize + 2];
@@ -384,15 +386,16 @@ impl PPU {
         };
         let color_index = self.get_pixel_color_index(tile_row, tile_x_index);
         if color_index == 0 {
-            return; // transparent pixel
+            return false; // transparent pixel
         }
 
         let lcd_index = self.scan_line as usize * LCD_WIDTH + counter;
         if attributes & 0b1000_0000 > 0 && self.lcd[lcd_index] > 0 {
             // Priority flag is set, so only draw if bg or window is color 0
-            return;
+            return true;
         }
         self.lcd[lcd_index] = self.get_color_from_pallet(color_index, pallet);
+        true
     }
 
     /// Scans oam for any objects to display and adds their index to the sprite_buffer
@@ -460,30 +463,27 @@ impl PPU {
 
             // TODO - optimize not to check objects every pixel
             if self.lcdc & 0b0000_0010 > 0 {
-                let mut sprite_to_draw_index = 255;
-                let mut sprite_to_draw_x = 255;
-
                 // Iterate through all the sprites, and check if they are in the x bounds.
                 // If it is in bounds, keep track of the x so we can draw the lowest X sprite.
-                // TODO - I believe this priority only takes affect if the winning sprite isn't
-                // transparent. If it is transparent, the next sprite could show. I'd have to either
-                // keep track of the pixels as well, or move the loop into this draw method. Just
-                // make it "draw_sprites" or something
+                let mut sprites_in_bounds: Vec<(u8, u8)> = Vec::new();
                 for sprite_buffer_index in 0..self.sprite_counter {
                     let sprite_index = self.sprite_buffer[sprite_buffer_index as usize];
                     let x_position = self.oam[sprite_index as usize + 1];
-                    if self.is_sprite_within_x_bounds(counter, x_position)
-                        && sprite_to_draw_x > x_position
-                    {
-                        sprite_to_draw_index = sprite_index;
-                        sprite_to_draw_x = x_position;
+                    if self.is_sprite_within_x_bounds(counter, x_position) {
+                        sprites_in_bounds.push((sprite_index, x_position));
                     }
                 }
 
+                // Sort by order of x, since the first non-transparent sprite with lowest X is drawn
+                sprites_in_bounds.sort_by_key(|sprite| sprite.1);
+
                 // the oam scan to load the sprites already checked for y position, so just
-                // check the x
-                if sprite_to_draw_index != 255 {
-                    self.draw_sprite_pixel(counter, sprite_to_draw_index);
+                // check the x. Iterate over the sorted loop of sprites. If it returns true for any of
+                // them, break as that means it drew the sprite
+                for (sprite_index, _) in sprites_in_bounds {
+                    if self.draw_sprite_pixel(counter, sprite_index) {
+                        break;
+                    }
                 }
             }
         }
@@ -1411,5 +1411,26 @@ mod tests {
 
         // I dont think this can happen since i control counter, but its the equivalent to the sprite-y version
         assert_eq!(ppu.is_sprite_within_x_bounds(240, 248), false);
+    }
+
+    #[test]
+    fn test_sorting_of_tuples() {
+        // I wanted to make sure this is how it worked. Prob should just add the whole piece of logic
+        // into a method I can test
+        let mut sprites_in_x: Vec<(u8, u8)> = Vec::new();
+        sprites_in_x.push((1, 144));
+        sprites_in_x.push((2, 0));
+        sprites_in_x.push((3, 12));
+        sprites_in_x.push((4, 255));
+        sprites_in_x.push((5, 200));
+        sprites_in_x.push((6, 74));
+        sprites_in_x.sort_by_key(|sprite| sprite.1);
+
+        assert_eq!(sprites_in_x[0].0, 2);
+        assert_eq!(sprites_in_x[1].0, 3);
+        assert_eq!(sprites_in_x[2].0, 6);
+        assert_eq!(sprites_in_x[3].0, 1);
+        assert_eq!(sprites_in_x[4].0, 5);
+        assert_eq!(sprites_in_x[5].0, 4);
     }
 }

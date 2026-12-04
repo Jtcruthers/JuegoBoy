@@ -2924,18 +2924,18 @@ mod tests {
         assert_eq!(cpu.registers.b, 0xFE);
         assert_eq!(cpu.registers.zero_flag(), false); // Not zero
         assert_eq!(cpu.registers.subtract_flag(), true); // Always true
-                                                         //TODO - assert_eq!(cpu.registers.half_carry_flag(), false);
+        assert_eq!(cpu.registers.half_carry_flag(), false);
         assert_eq!(cpu.registers.carry_flag(), true); // Unaffected
 
         cpu.registers.b = 0x01;
         cpu.registers.f = 0b11100000;
 
-        cpu.execute(0x06, &mut mmu);
+        cpu.execute(0x05, &mut mmu);
 
         assert_eq!(cpu.registers.b, 0x00);
-        assert_eq!(cpu.registers.zero_flag(), true); // Not zero
+        assert_eq!(cpu.registers.zero_flag(), true); // Zero
         assert_eq!(cpu.registers.subtract_flag(), true); // Always true
-                                                         //TODO - assert_eq!(cpu.registers.half_carry_flag(), false);
+        assert_eq!(cpu.registers.half_carry_flag(), false);
         assert_eq!(cpu.registers.carry_flag(), false); // Unaffected
     }
 
@@ -2952,7 +2952,7 @@ mod tests {
         assert_eq!(cpu.registers.b, 0xEF);
         assert_eq!(cpu.registers.zero_flag(), false); // Not zero
         assert_eq!(cpu.registers.subtract_flag(), false); // Reset
-                                                          //TODO - assert_eq!(cpu.registers.half_carry_flag(), false);
+        assert_eq!(cpu.registers.half_carry_flag(), false);
         assert_eq!(cpu.registers.carry_flag(), true); // Unaffected
     }
 

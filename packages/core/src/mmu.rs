@@ -154,7 +154,7 @@ impl Memory for MMU {
             0xC000..=0xDFFF => self.wram[(address - 0xC000) as usize],
             0xE000..=0xFDFF => self.wram[(address - 0xE000) as usize], // echo RAM
             0xFE00..=0xFE9F => self.ppu.read_byte(address),
-            0xFEA0..=0xFEFF => todo!("Not Usable {0:4X}", address), //TODO - Not usable
+            0xFEA0..=0xFEFF => 0xFF,
             0xFF00..=0xFF7F => self.handle_io_read(address),
             0xFF80..=0xFFFE => self.high_ram[(address - 0xFF80) as usize],
             0xFFFF => self.ie_reg,
