@@ -25,6 +25,7 @@ pub struct MMU {
     boot_rom_reg: u8,
     serial_data: u8,
     serial_control: u8,
+    serial_cycles: u16,
     pub cartridge: Cartridge,
     pub joypad: Joypad,
     pub ppu: PPU,
@@ -43,6 +44,7 @@ impl MMU {
             cartridge,
             serial_data: 0,
             serial_control: 0,
+            serial_cycles: 0,
             joypad: Joypad::new(),
             ppu: PPU::new(),
             timer: Timer::new(),
@@ -75,6 +77,7 @@ impl MMU {
             0xFF02 => {
                 self.serial_control = value & 0b1000_0001;
                 if value == 0x81 {
+                    self.serial_cycles = 8; // 8 bits, 1 per cycle
                     print!("{}", self.serial_data as char);
                     std::io::stdout().flush().unwrap();
                 }
@@ -143,6 +146,16 @@ impl Memory for MMU {
         }
 
         self.apu.tick(self.timer.div());
+
+        // TODO - actually handle serial, but until then, this will unfreeze games that try
+        if self.serial_control & 0b1000_0000 > 0 && self.serial_cycles > 0 {
+            self.serial_cycles -= 1;
+            if self.serial_cycles == 0 {
+                self.serial_data = 0xFF;
+                self.serial_control = 0;
+                self.if_reg |= 0b0000_1000;
+            }
+        }
     }
 
     fn read_byte(&self, address: u16) -> u8 {
