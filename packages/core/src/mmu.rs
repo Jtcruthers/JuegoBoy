@@ -23,7 +23,8 @@ pub struct MMU {
     ie_reg: u8,
     if_reg: u8,
     boot_rom_reg: u8,
-    serial_output: u8,
+    serial_data: u8,
+    serial_control: u8,
     pub cartridge: Cartridge,
     pub joypad: Joypad,
     pub ppu: PPU,
@@ -40,7 +41,8 @@ impl MMU {
             if_reg: 0,
             boot_rom_reg: 0,
             cartridge,
-            serial_output: 0,
+            serial_data: 0,
+            serial_control: 0,
             joypad: Joypad::new(),
             ppu: PPU::new(),
             timer: Timer::new(),
@@ -53,8 +55,8 @@ impl MMU {
         // But IE is an acception, as it's an actual 8-bit register
         match address {
             0xFF00 => self.joypad.read_byte(address),
-            0xFF01 => todo!("Serial"), //TODO - Serial
-            0xFF02 => todo!("Serial"), //TODO - Serial
+            0xFF01 => self.serial_data,
+            0xFF02 => self.serial_control | 0b0111_1110, // bits 6-1 aren't used in dmg. bit 1 is used in gbc eventually
             0xFF04..=0xFF07 => self.timer.read_byte(address),
             0xFF0F => self.if_reg | !INTERRUPT_MASK, // Interrupt Flag
             0xFF10..=0xFF3F => self.apu.read_byte(address),
@@ -67,10 +69,13 @@ impl MMU {
     fn handle_io_write(&mut self, address: u16, value: u8) {
         match address {
             0xFF00 => self.joypad.write_byte(address, value),
-            0xFF01 => self.serial_output = value,
+            0xFF01 => {
+                self.serial_data = value;
+            }
             0xFF02 => {
+                self.serial_control = value & 0b1000_0001;
                 if value == 0x81 {
-                    print!("{}", self.serial_output as char);
+                    print!("{}", self.serial_data as char);
                     std::io::stdout().flush().unwrap();
                 }
             }
@@ -201,12 +206,6 @@ impl Memory for TestMMU {
     }
 
     fn write_byte(&mut self, address: u16, value: u8) {
-        if address == 0xFF01 {
-            panic!("Serial data");
-        }
-        if address == 0xFF02 {
-            panic!("Serial transfer");
-        }
         self.memory[address as usize] = value;
     }
 
