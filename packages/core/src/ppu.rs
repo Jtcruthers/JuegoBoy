@@ -46,6 +46,10 @@ pub struct PPU {
     pub vram: [u8; 0x2000],
     pub oam: [u8; 160],
     lcd: [u8; TOTAL_PIXELS],
+    /// Keeps track of the background color index of each pixel in the row
+    /// Used becasue I don't have pixel FIFO yet, and I can't actually tell priority
+    /// since I render the background/window directly before doing sprites
+    bg_color_index: [u8; LCD_WIDTH],
 
     pub interrupt_vblank: bool,
     pub interrupt_stat: bool,
@@ -77,6 +81,7 @@ impl PPU {
             vram: [0; 0x2000],
             oam: [0; 160],
             lcd: [0; TOTAL_PIXELS],
+            bg_color_index: [0; LCD_WIDTH],
             interrupt_vblank: false,
             interrupt_stat: false,
         }
@@ -289,6 +294,7 @@ impl PPU {
         let color_index = self.get_pixel_color_index(tile_row, tile_x_index);
         let lcd_index = self.scan_line as usize * LCD_WIDTH + counter;
         self.lcd[lcd_index] = self.get_color_from_pallet(color_index, self.bgp);
+        self.bg_color_index[counter] = color_index;
     }
 
     fn draw_background_pixel(&mut self, counter: usize) {
@@ -312,6 +318,7 @@ impl PPU {
         let color_index = self.get_pixel_color_index(tile_row, tile_x_index);
         let lcd_index = self.scan_line as usize * LCD_WIDTH + counter;
         self.lcd[lcd_index] = self.get_color_from_pallet(color_index, self.bgp);
+        self.bg_color_index[counter] = color_index;
     }
 
     fn get_sprite_tile_row(&self, tile_id: u8, y_position: u8, should_flip: bool) -> u16 {
@@ -389,11 +396,12 @@ impl PPU {
             return false; // transparent pixel
         }
 
-        let lcd_index = self.scan_line as usize * LCD_WIDTH + counter;
-        if attributes & 0b1000_0000 > 0 && self.lcd[lcd_index] > 0 {
-            // Priority flag is set, so only draw if bg or window is color 0
+        if attributes & 0b1000_0000 > 0 && self.bg_color_index[counter] != 0 {
+            // Priority flag is set, so only draw if bg or window is color index 0
             return true;
         }
+
+        let lcd_index = self.scan_line as usize * LCD_WIDTH + counter;
         self.lcd[lcd_index] = self.get_color_from_pallet(color_index, pallet);
         true
     }
@@ -448,6 +456,7 @@ impl PPU {
                 // bg/window is disabled, print blank
                 let lcd_index = self.scan_line as usize * LCD_WIDTH + counter;
                 self.lcd[lcd_index] = 0;
+                self.bg_color_index[counter] = 0;
                 // TODO - optomize this to not draw window/bg if it will be replaced by an obj
             } else {
                 if counter + 7 >= self.wx as usize
