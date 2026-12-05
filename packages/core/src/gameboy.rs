@@ -72,7 +72,7 @@ impl Gameboy {
     /// Restore cartridge RAM from a .sav file. Call this before running any frames, since the game
     /// reads its save during startup.
     pub fn load_cartridge_ram(&mut self, data: &[u8]) -> Result<(), String> {
-        let ram = self.mmu.cartridge.mbc.ram_mut();
+        let ram = self.mmu.cartridge.ram_mut();
         if data.len() != ram.len() {
             return Err(format!(
                 "save is {} bytes but the cartridge has {} bytes of RAM",
