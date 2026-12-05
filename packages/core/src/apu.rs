@@ -26,10 +26,7 @@ mod noise;
 mod pulse;
 mod wave;
 
-use std::{
-    hash::{BuildHasher, Hasher, RandomState},
-    ops::Div,
-};
+use std::ops::Div;
 
 use noise::NoiseChannel;
 use pulse::PulseChannel;

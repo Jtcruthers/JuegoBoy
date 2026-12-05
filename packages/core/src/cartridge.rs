@@ -1,4 +1,8 @@
-use crate::mbc1::MBC1;
+mod mbc1;
+mod mbc3;
+
+use mbc1::MBC1;
+use mbc3::MBC3;
 
 pub const HEADER_RAM_SIZE_ADDRESS: usize = 0x0149;
 pub const HEADER_RAM_SIZE_8K: u8 = 0x02;
