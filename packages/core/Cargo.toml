@@ -9,6 +9,4 @@ license.workspace = true
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
 
 [dependencies]
-derive = { workspace = true }
-env_logger = { workspace = true }
 log = { workspace = true }
