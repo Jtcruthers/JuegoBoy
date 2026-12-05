@@ -4,6 +4,7 @@ mod cpu;
 mod gameboy;
 mod joypad;
 mod mbc1;
+mod mbc3;
 mod mmu;
 mod ppu;
 mod registers;
