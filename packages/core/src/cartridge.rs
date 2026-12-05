@@ -1,8 +1,10 @@
 mod mbc1;
 mod mbc3;
+mod rom_only;
 
 use mbc1::MBC1;
 use mbc3::MBC3;
+use rom_only::RomOnly;
 
 const HEADER_ROM_TYPE: usize = 0x147;
 pub const HEADER_RAM_SIZE_ADDRESS: usize = 0x0149;
@@ -10,6 +12,7 @@ pub const HEADER_RAM_SIZE_8K: u8 = 0x02;
 pub const HEADER_RAM_SIZE_32K: u8 = 0x03;
 
 enum MemoryBankController {
+    RomOnly(rom_only::RomOnly),
     MBC1(MBC1),
     MBC3(MBC3),
 }
@@ -28,7 +31,7 @@ pub struct Cartridge {
 impl Cartridge {
     pub fn new(rom: Vec<u8>) -> Cartridge {
         let mbc = match rom[HEADER_ROM_TYPE] {
-            0 => todo!("ROM is type ROM only"),
+            0 => MemoryBankController::RomOnly(RomOnly::new(rom)),
             0x1..=0x3 => MemoryBankController::MBC1(MBC1::new(rom)),
             0xF..=0x13 => MemoryBankController::MBC3(MBC3::new(rom)),
             0x19..=0x1E => todo!("Rom is type MBC5"),
@@ -44,6 +47,7 @@ impl Cartridge {
 
     pub fn read_byte(&self, address: u16) -> u8 {
         match &self.mbc {
+            MemoryBankController::RomOnly(mbc) => mbc.read_byte(address),
             MemoryBankController::MBC1(mbc) => mbc.read_byte(address),
             MemoryBankController::MBC3(mbc) => mbc.read_byte(address),
         }
@@ -51,6 +55,7 @@ impl Cartridge {
 
     pub fn write_byte(&mut self, address: u16, value: u8) {
         match &mut self.mbc {
+            MemoryBankController::RomOnly(..) => {} // Can't write to ROM only
             MemoryBankController::MBC1(mbc) => mbc.write_byte(address, value),
             MemoryBankController::MBC3(mbc) => mbc.write_byte(address, value),
         }
@@ -58,6 +63,7 @@ impl Cartridge {
 
     pub fn read_ram(&self) -> &[u8] {
         match &self.mbc {
+            MemoryBankController::RomOnly(..) => &[], // No ram on ROM Only
             MemoryBankController::MBC1(mbc) => mbc.read_ram(),
             MemoryBankController::MBC3(mbc) => mbc.read_ram(),
         }
@@ -65,6 +71,7 @@ impl Cartridge {
 
     pub fn ram_mut(&mut self) -> &mut [u8] {
         match &mut self.mbc {
+            MemoryBankController::RomOnly(..) => &mut [], // No ram on ROM Only
             MemoryBankController::MBC1(mbc) => mbc.ram_mut(),
             MemoryBankController::MBC3(mbc) => mbc.ram_mut(),
         }
