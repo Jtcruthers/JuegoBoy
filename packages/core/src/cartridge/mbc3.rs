@@ -23,6 +23,10 @@ pub struct MBC3 {
     /// counter carry bit, where 1 is the overflow. Does a whole bunch of stuff. Halt flag needs set
     /// before writing to rtc registers
     rtc_dh: u8,
+
+    /// Snapshot of the live rtc registers [s, m, h, dl, dh], taken on a 0x00 -> 0x01 write to 0x6000-7FFF.
+    /// We use this for reads so the game sees a consistent time as it checks
+    rtc_latched: [u8; 5],
     last_latch_write: u8,
 
     /// External RAM, sized from the RAM size in the header. It will either be empty, 8K, or 32K in
@@ -49,6 +53,7 @@ impl MBC3 {
             rtc_h: 0,
             rtc_dl: 0,
             rtc_dh: 0,
+            rtc_latched: [0; 5],
             last_latch_write: 0xFF, // Dont set to 0 so we can tell if they wrote 0 last
             rom: rom,
             ram: vec![0; ram_size],
@@ -77,7 +82,8 @@ impl MBC for MBC3 {
             }
             0x6000..=0x7FFF => {
                 if self.last_latch_write == 0 && value == 1 {
-                    // latch the time to the RTC registers
+                    self.rtc_latched =
+                        [self.rtc_s, self.rtc_m, self.rtc_h, self.rtc_dl, self.rtc_dh];
                 }
                 self.last_latch_write = value;
             }
@@ -96,11 +102,18 @@ impl MBC for MBC3 {
                         let offset = (bank * 0x2000 + (address - 0xA000) as usize) % self.ram.len();
                         self.ram[offset] = value;
                     }
-                    0x8 => self.rtc_s = value,
-                    0x9 => self.rtc_m = value,
-                    0xA => self.rtc_h = value,
-                    0xB => self.rtc_dl = value,
-                    0xC => self.rtc_dh = value,
+                    0x8..=0xC => {
+                        match self.ram_rtc_bank {
+                            0x8 => self.rtc_s = value,
+                            0x9 => self.rtc_m = value,
+                            0xA => self.rtc_h = value,
+                            0xB => self.rtc_dl = value,
+                            0xC => self.rtc_dh = value,
+                            _ => debug_assert!(false, "Cannot happen due to initial match"),
+                        }
+                        // Also update latched time on write
+                        self.rtc_latched[(self.ram_rtc_bank - 0x8) as usize] = value;
+                    }
                     _ => {} // Invalid register
                 }
             }
@@ -131,11 +144,7 @@ impl MBC for MBC3 {
                         let offset = (bank * 0x2000 + (address - 0xA000) as usize) % self.ram.len();
                         self.ram[offset]
                     }
-                    0x8 => self.rtc_s,
-                    0x9 => self.rtc_m,
-                    0xA => self.rtc_h,
-                    0xB => self.rtc_dl,
-                    0xC => self.rtc_dh,
+                    0x8..=0xC => self.rtc_latched[(self.ram_rtc_bank - 0x8) as usize],
                     _ => 0xFF, // Invalid register
                 }
             }
@@ -379,5 +388,44 @@ mod tests {
         mbc3.write_byte(0x0000, 0x0A);
         mbc3.write_byte(0xA000, 0x11);
         assert_eq!(mbc3.read_byte(0xA000), 0xFF);
+    }
+
+    #[test]
+    fn test_rtc_reads_latched_not_live() {
+        let mut mbc3 = MBC3::new(vec![0; 0x8000]);
+        mbc3.write_byte(0x0000, 0x0A);
+        mbc3.write_byte(0x4000, 0x08);
+
+        mbc3.rtc_s = 42;
+        assert_eq!(mbc3.read_byte(0xA000), 0);
+
+        mbc3.write_byte(0x6000, 0x00);
+        mbc3.write_byte(0x6000, 0x01);
+        assert_eq!(mbc3.read_byte(0xA000), 42);
+
+        mbc3.rtc_s = 43;
+        assert_eq!(mbc3.read_byte(0xA000), 42);
+    }
+
+    #[test]
+    fn test_rtc_latch_needs_0_then_1() {
+        let mut mbc3 = MBC3::new(vec![0; 0x8000]);
+        mbc3.write_byte(0x0000, 0x0A);
+        mbc3.write_byte(0x4000, 0x09);
+        mbc3.rtc_m = 7;
+
+        // 1 without a preceding 0 doesn't latch
+        mbc3.write_byte(0x6000, 0x01);
+        assert_eq!(mbc3.read_byte(0xA000), 0);
+
+        // 0, something else, 1 doesn't latch either
+        mbc3.write_byte(0x6000, 0x00);
+        mbc3.write_byte(0x6000, 0x05);
+        mbc3.write_byte(0x6000, 0x01);
+        assert_eq!(mbc3.read_byte(0xA000), 0);
+
+        mbc3.write_byte(0x7FFF, 0x00);
+        mbc3.write_byte(0x7FFF, 0x01);
+        assert_eq!(mbc3.read_byte(0xA000), 7);
     }
 }
