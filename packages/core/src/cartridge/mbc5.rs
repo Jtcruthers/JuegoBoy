@@ -23,7 +23,7 @@ impl MBC5 {
         MBC5 {
             ram_enabled: false,
             rom_bank_high: 0,
-            rom_bank_low: 0,
+            rom_bank_low: 1, // set to 1 since 0 is treated as 0 in mbc5
             ram_bank: 0,
             rom: rom,
             ram: vec![0; ram_size],
@@ -40,8 +40,9 @@ impl MBC for MBC5 {
         match address {
             0x0000..=0x3FFF => self.rom[address as usize],
             0x4000..=0x7FFF => {
-                let bank_number = ((self.rom_bank_high & 0b1) << 8) & self.rom_bank_low;
-                let rom_bank = bank_number as usize & self.get_rom_bank_mask();
+                let rom_high_bit = (self.rom_bank_high as usize) << 8;
+                let bank_number = rom_high_bit | self.rom_bank_low as usize;
+                let rom_bank = bank_number & self.get_rom_bank_mask();
 
                 self.rom[(address as usize - 0x4000) + rom_bank * 0x4000]
             }
@@ -96,7 +97,7 @@ impl MBC for MBC5 {
                 let ram_bank = self.ram_bank as usize & mask;
                 self.ram[(address - 0xA000) as usize + ram_bank * 0x2000] = value;
             }
-            _ => panic!("Invalid address for writes"),
+            _ => (), // You can write to other places here, but they're no-ops. Just ignore them
         }
     }
 
