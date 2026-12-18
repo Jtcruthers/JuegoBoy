@@ -77,4 +77,11 @@ impl Cartridge {
             MemoryBankController::MBC3(mbc) => mbc.ram_mut(),
         }
     }
+
+    pub fn tick(&mut self) {
+        match &mut self.mbc {
+            MemoryBankController::MBC3(mbc) => mbc.tick(),
+            _ => (),
+        }
+    }
 }

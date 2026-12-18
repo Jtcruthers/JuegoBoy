@@ -147,6 +147,8 @@ impl Memory for MMU {
 
         self.apu.tick(self.timer.div());
 
+        self.cartridge.tick();
+
         // TODO - actually handle serial, but until then, this will unfreeze games that try
         if self.serial_control & 0b1000_0000 > 0 && self.serial_cycles > 0 {
             self.serial_cycles -= 1;

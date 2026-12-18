@@ -1,5 +1,7 @@
 use crate::cartridge::{HEADER_RAM_SIZE_32K, HEADER_RAM_SIZE_8K, HEADER_RAM_SIZE_ADDRESS, MBC};
 
+const M_CYCLES_PER_SECOND: u32 = 1_048_576;
+
 pub struct MBC3 {
     /// 1-bit register, write only to 0x0000-1FFF. Allows read/write to both external ram and also
     /// the RTC registers.
@@ -23,6 +25,8 @@ pub struct MBC3 {
     /// counter carry bit, where 1 is the overflow. Does a whole bunch of stuff. Halt flag needs set
     /// before writing to rtc registers
     rtc_dh: u8,
+
+    rtc_cycles: u32,
 
     /// Snapshot of the live rtc registers [s, m, h, dl, dh], taken on a 0x00 -> 0x01 write to 0x6000-7FFF.
     /// We use this for reads so the game sees a consistent time as it checks
@@ -54,9 +58,48 @@ impl MBC3 {
             rtc_dl: 0,
             rtc_dh: 0,
             rtc_latched: [0; 5],
+            rtc_cycles: 0,
             last_latch_write: 0xFF, // Dont set to 0 so we can tell if they wrote 0 last
             rom: rom,
             ram: vec![0; ram_size],
+        }
+    }
+
+    pub fn tick(&mut self) {
+        if self.rtc_dh & 0b0100_0000 > 0 {
+            // Game set the timer to halt, so stop ticking
+            return;
+        }
+        self.rtc_cycles += 1;
+        if self.rtc_cycles < M_CYCLES_PER_SECOND {
+            return;
+        }
+
+        self.rtc_cycles = 0;
+        self.rtc_s += 1;
+
+        if self.rtc_s == 60 {
+            self.rtc_s = 0;
+            self.rtc_m += 1;
+        }
+
+        if self.rtc_m == 60 {
+            self.rtc_m = 0;
+            self.rtc_h += 1;
+        }
+
+        if self.rtc_h == 24 {
+            self.rtc_h = 0;
+            self.rtc_dl = self.rtc_dl.wrapping_add(1);
+            if self.rtc_dl == 0 {
+                if self.rtc_dh & 0b1 == 0 {
+                    self.rtc_dh |= 0b1 // Last bit wasn't set, so set it
+                } else {
+                    // since the last bit was already set, we just need to set the last bit for the
+                    // day carry. then reset the 0th bit to 0
+                    self.rtc_dh = (self.rtc_dh | 0b1000_0000) & 0b1111_1110;
+                }
+            }
         }
     }
 }
@@ -427,5 +470,102 @@ mod tests {
         mbc3.write_byte(0x7FFF, 0x00);
         mbc3.write_byte(0x7FFF, 0x01);
         assert_eq!(mbc3.read_byte(0xA000), 7);
+    }
+
+    #[test]
+    fn test_tick_updates_rtc_s() {
+        let mut mbc3 = MBC3::new(vec![0; 0x8000]);
+        mbc3.rtc_cycles = M_CYCLES_PER_SECOND - 1;
+
+        assert_eq!(mbc3.rtc_s, 0);
+        mbc3.tick();
+        assert_eq!(mbc3.rtc_s, 1);
+        assert_eq!(mbc3.rtc_cycles, 0);
+    }
+
+    #[test]
+    fn test_tick_updates_rtc_m() {
+        let mut mbc3 = MBC3::new(vec![0; 0x8000]);
+        mbc3.rtc_cycles = M_CYCLES_PER_SECOND - 1;
+        mbc3.rtc_s = 59;
+
+        assert_eq!(mbc3.rtc_m, 0);
+        mbc3.tick();
+        assert_eq!(mbc3.rtc_m, 1);
+        assert_eq!(mbc3.rtc_s, 0);
+    }
+
+    #[test]
+    fn test_tick_updates_rtc_h() {
+        let mut mbc3 = MBC3::new(vec![0; 0x8000]);
+        mbc3.rtc_cycles = M_CYCLES_PER_SECOND - 1;
+        mbc3.rtc_s = 59;
+        mbc3.rtc_m = 59;
+
+        assert_eq!(mbc3.rtc_h, 0);
+        mbc3.tick();
+        assert_eq!(mbc3.rtc_h, 1);
+        assert_eq!(mbc3.rtc_m, 0);
+        assert_eq!(mbc3.rtc_s, 0);
+    }
+
+    #[test]
+    fn test_tick_updates_rtc_dl() {
+        let mut mbc3 = MBC3::new(vec![0; 0x8000]);
+        mbc3.rtc_cycles = M_CYCLES_PER_SECOND - 1;
+        mbc3.rtc_s = 59;
+        mbc3.rtc_m = 59;
+        mbc3.rtc_h = 23;
+
+        assert_eq!(mbc3.rtc_dl, 0);
+        mbc3.tick();
+        assert_eq!(mbc3.rtc_dl, 1);
+        assert_eq!(mbc3.rtc_h, 0);
+        assert_eq!(mbc3.rtc_m, 0);
+        assert_eq!(mbc3.rtc_s, 0);
+    }
+
+    #[test]
+    fn test_tick_updates_rtc_dh() {
+        let mut mbc3 = MBC3::new(vec![0; 0x8000]);
+        mbc3.rtc_cycles = M_CYCLES_PER_SECOND - 1;
+        mbc3.rtc_s = 59;
+        mbc3.rtc_m = 59;
+        mbc3.rtc_h = 23;
+        mbc3.rtc_dl = 0xFF;
+
+        assert_eq!(mbc3.rtc_dh, 0);
+        mbc3.tick();
+        assert_eq!(mbc3.rtc_dh, 1);
+        assert_eq!(mbc3.rtc_dl, 0);
+        assert_eq!(mbc3.rtc_h, 0);
+        assert_eq!(mbc3.rtc_m, 0);
+        assert_eq!(mbc3.rtc_s, 0);
+        assert_eq!(mbc3.rtc_cycles, 0);
+    }
+
+    #[test]
+    fn test_tick_updates_rtc_dh_carry() {
+        let mut mbc3 = MBC3::new(vec![0; 0x8000]);
+        mbc3.rtc_cycles = M_CYCLES_PER_SECOND - 1;
+        mbc3.rtc_s = 59;
+        mbc3.rtc_m = 59;
+        mbc3.rtc_h = 23;
+        mbc3.rtc_dl = 0xFF;
+        mbc3.rtc_dh = 0b0000_0001;
+
+        mbc3.tick();
+        assert_eq!(mbc3.rtc_dh, 0b1000_0000);
+    }
+
+    #[test]
+    fn test_halt_doesnt_tick() {
+        let mut mbc3 = MBC3::new(vec![0; 0x8000]);
+        mbc3.rtc_cycles = M_CYCLES_PER_SECOND - 1;
+        mbc3.rtc_dh = 0b0100_0000;
+
+        assert_eq!(mbc3.rtc_s, 0);
+        mbc3.tick();
+        assert_eq!(mbc3.rtc_s, 0);
     }
 }
